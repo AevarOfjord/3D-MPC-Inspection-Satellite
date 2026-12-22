@@ -38,6 +38,10 @@ find_package(pybind11 CONFIG REQUIRED)
 if(WIN32)
     set(CMAKE_SHARED_MODULE_SUFFIX ".pyd")
 endif()
+# Build the MinGW runtime in, so another copy of its DLLs on PATH is not used.
+if(MINGW)
+    add_link_options(-static)
+endif()
 
 # Module: _cpp_mpc (RTI-SQP, CasADi + OSQP)
 add_library(_cpp_mpc MODULE
