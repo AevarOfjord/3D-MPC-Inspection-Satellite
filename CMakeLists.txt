@@ -33,6 +33,12 @@ message(STATUS "Python3_EXECUTABLE: ${Python3_EXECUTABLE}")
 message(STATUS "Python3_INCLUDE_DIRS: ${Python3_INCLUDE_DIRS}")
 find_package(pybind11 CONFIG REQUIRED)
 
+# Python only imports extension modules named .pyd on Windows; CMake's default
+# there is .dll. The default .so is right on Linux and macOS.
+if(WIN32)
+    set(CMAKE_SHARED_MODULE_SUFFIX ".pyd")
+endif()
+
 # Module: _cpp_mpc (RTI-SQP, CasADi + OSQP)
 add_library(_cpp_mpc MODULE
     controller/hybrid/cpp/bindings.cpp

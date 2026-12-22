@@ -132,7 +132,8 @@ jobs:
         run: npm run test
 
   ui-e2e:
-    runs-on: ubuntu-latest
+    # The locked Playwright version has no browser build for newer Ubuntu images.
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: ui
