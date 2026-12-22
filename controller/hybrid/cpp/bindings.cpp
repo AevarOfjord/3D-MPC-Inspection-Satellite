@@ -73,9 +73,6 @@ PYBIND11_MODULE(_cpp_mpc, m) {
         .def_readwrite("progress_policy",      &MPCV2Params::progress_policy)
         .def_readwrite("error_priority_min_vs", &MPCV2Params::error_priority_min_vs)
         .def_readwrite("error_priority_error_speed_gain", &MPCV2Params::error_priority_error_speed_gain)
-        // SQP settings
-        .def_readwrite("sqp_max_iter",         &MPCV2Params::sqp_max_iter)
-        .def_readwrite("sqp_tol",              &MPCV2Params::sqp_tol)
         // OSQP settings
         .def_readwrite("osqp_max_iter",        &MPCV2Params::osqp_max_iter)
         .def_readwrite("osqp_eps_abs",         &MPCV2Params::osqp_eps_abs)

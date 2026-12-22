@@ -247,7 +247,7 @@ def test_run_controller_sweep_produces_100_rows_and_persists_winner(
     assert (tmp_path / "summary.md").exists()
 
 
-def test_run_mpc_sweep_all_controllers_creates_batch_summary(
+def test_run_mpc_sweep_creates_batch_summary(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     mission_path = tmp_path / "mission.json"
@@ -274,8 +274,6 @@ def test_run_mpc_sweep_all_controllers_creates_batch_summary(
 
     out_dir = mpc_sweep.run_mpc_sweep(
         mission=str(mission_path),
-        controller_profile=None,
-        all_controllers=True,
         base_config_path=None,
         python_executable="python",
         output_root=tmp_path / "sweep_out",
@@ -285,9 +283,7 @@ def test_run_mpc_sweep_all_controllers_creates_batch_summary(
     batch_payload = json.loads(
         (out_dir / "batch_summary.json").read_text(encoding="utf-8")
     )
-    assert len(batch_payload["profiles"]) == len(
-        mpc_sweep.SUPPORTED_CONTROLLER_PROFILES
-    )
+    assert len(batch_payload["profiles"]) == 1
     assert batch_payload["schema_version"] == "mpc_sweep_v2"
     first_profile = batch_payload["profiles"][0]
     assert "rows" not in first_profile

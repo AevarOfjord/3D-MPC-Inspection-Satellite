@@ -71,15 +71,10 @@ SKBUILD_BUILD_DIR := $(if $(SKBUILD_MATCHED_EXT),$(patsubst %/,%,$(abspath $(dir
 # Skip scikit-build editable runtime rebuild checks by default for faster startup.
 SKBUILD_SKIP_RUNTIME_REBUILD ?= 1
 SKBUILD_RUNTIME_ENV := $(if $(and $(filter 1 true TRUE yes YES,$(SKBUILD_SKIP_RUNTIME_REBUILD)),$(SKBUILD_BUILD_DIR)),SKBUILD_EDITABLE_SKIP="$(SKBUILD_BUILD_DIR)")
-SIM_CONTROLLER_PROFILE ?=
-SIM_SHARED_CONFIG ?= scripts/configs/thesis_fairness_baseline.json
+SIM_SHARED_CONFIG ?= scripts/configs/sim_baseline.json
 COMPARE_ARGS ?=
 SWEEP_ARGS ?=
-FAIRNESS_ARGS ?=
-FAIRNESS_MISSION ?=
-FAIRNESS_BASELINE_CONFIG ?= scripts/configs/thesis_fairness_baseline.json
-FAIRNESS_DURATION ?=
-CPP_IMPORT_CHECK_CMD := $(SKBUILD_RUNTIME_ENV) PYTHONPATH="$(CURDIR)$${PYTHONPATH:+:$$PYTHONPATH}" $(VENV_PY) -c "from controller.shared.python.cpp import _cpp_mpc, _cpp_mpc_runtime, _cpp_sim, _cpp_physics"
+CPP_IMPORT_CHECK_CMD := $(SKBUILD_RUNTIME_ENV) PYTHONPATH="$(CURDIR)$${PYTHONPATH:+:$$PYTHONPATH}" $(VENV_PY) -c "from controller.shared.python.cpp import _cpp_mpc, _cpp_sim, _cpp_physics"
 LINT_BACKEND_CMD := $(SKBUILD_RUNTIME_ENV) PYTHONPATH="$(CURDIR)$${PYTHONPATH:+:$$PYTHONPATH}" $(VENV_PY) -m ruff check controller tests
 TEST_COV_CMD := $(SKBUILD_RUNTIME_ENV) PYTHONPATH="$(CURDIR)$${PYTHONPATH:+:$$PYTHONPATH}" $(VENV_PY) -m pytest -q --tb=short --cov=controller --cov-report=term-missing --cov-fail-under=30
 
@@ -88,7 +83,7 @@ TEST_COV_CMD := $(SKBUILD_RUNTIME_ENV) PYTHONPATH="$(CURDIR)$${PYTHONPATH:+:$$PY
 # ============================================================================
 
 .PHONY: help run run-app stop backend backend-prod frontend ui-build sync-ui-model-assets package-app package-pyinstaller smoke-pyinstaller package-clean \
-	sim sweep comparison fairness-run fairness-check install test test-cov test-ui test-ui-e2e lint lint-backend lint-ui docs-check docs-build release-v4-beta release-v4-final clean rebuild \
+	sim sweep comparison install test test-cov test-ui test-ui-e2e lint lint-backend lint-ui docs-check docs-build release-v4-beta release-v4-final clean rebuild \
 	check-python check-cmake venv build dashboard install-dev clean-build
 
 # Show available high-level commands.
@@ -108,11 +103,9 @@ help:
 	@echo "  make package-pyinstaller Build OS-native PyInstaller bundle + archive under ./release"
 	@echo "  make smoke-pyinstaller Launch smoke test on latest PyInstaller bundle"
 	@echo "  make package-clean Remove generated app bundles in ./release"
-	@echo "  make sim          Run CLI simulation with shared-parameter config (prompts for controller profile, then tests)"
-	@echo "  make sweep        Run 10x10 MPC dt/horizon sweep and persist best per-profile winners"
+	@echo "  make sim          Run CLI simulation with shared-parameter config (offers to run tests first)"
+	@echo "  make sweep        Run 10x10 MPC dt/horizon sweep and persist the best winner"
 	@echo "  make comparison   Run multi-run comparison report generator"
-	@echo "  make fairness-run Run one mission across all 6 controller profiles with thesis baseline config"
-	@echo "  make fairness-check Run fairness contract validator (pass extra args via FAIRNESS_ARGS)"
 	@echo "  make test         Run pytest suite"
 	@echo "  make test-cov     Run pytest with coverage gate (>=30%)"
 	@echo "  make test-ui      Run frontend unit/component tests (Vitest)"
@@ -358,27 +351,7 @@ sim:
 			exit 1; \
 		fi; \
 	fi
-	@controller_profile="$(SIM_CONTROLLER_PROFILE)"; \
-	if [ -z "$$controller_profile" ]; then \
-		controller_profile_file="$$(mktemp)"; \
-		PYTHONPATH="$(CURDIR)$${PYTHONPATH:+:$$PYTHONPATH}" $(VENV_PY) controller/shared/python/simulation/profile_prompt.py --output "$$controller_profile_file" || exit $$?; \
-		controller_profile="$$(tr -d '\r\n' < "$$controller_profile_file" 2>/dev/null)"; \
-		rm -f "$$controller_profile_file"; \
-	fi; \
-	case "$$controller_profile" in \
-		hybrid) controller_profile="cpp_hybrid_rti_osqp" ;; \
-		nonlinear) controller_profile="cpp_nonlinear_rti_osqp" ;; \
-		linear) controller_profile="cpp_linearized_rti_osqp" ;; \
-		nmpc) controller_profile="cpp_nonlinear_fullnlp_ipopt" ;; \
-		acados_rti) controller_profile="cpp_nonlinear_rti_hpipm" ;; \
-		acados_sqp) controller_profile="cpp_nonlinear_sqp_hpipm" ;; \
-	esac; \
-	case "$$controller_profile" in \
-		cpp_hybrid_rti_osqp|cpp_nonlinear_rti_osqp|cpp_linearized_rti_osqp|cpp_nonlinear_fullnlp_ipopt|cpp_nonlinear_rti_hpipm|cpp_nonlinear_sqp_hpipm) ;; \
-		*) echo "Invalid SIM_CONTROLLER_PROFILE='$$controller_profile'. Falling back to cpp_hybrid_rti_osqp."; controller_profile="cpp_hybrid_rti_osqp" ;; \
-	esac; \
-	echo "Using controller profile: $$controller_profile"; \
-	if [ ! -f "$(SIM_SHARED_CONFIG)" ]; then \
+	@if [ ! -f "$(SIM_SHARED_CONFIG)" ]; then \
 		echo "Error: shared parameter config not found: $(SIM_SHARED_CONFIG)"; \
 		exit 1; \
 	fi; \
@@ -387,21 +360,17 @@ sim:
 	trap 'rm -f "$$sim_config_file"' EXIT; \
 	$(VENV_PY) scripts/build_profile_run_config.py \
 		--base-config "$(SIM_SHARED_CONFIG)" \
-		--profile "$$controller_profile" \
 		--output "$$sim_config_file" || exit $$?; \
-	echo "Using saved profile winner config via: $$sim_config_file"; \
+	echo "Using saved sweep winner config via: $$sim_config_file"; \
 	printf "Run tests before simulation? [y/N] "; \
 	read ans; \
 	case "$$ans" in \
 		y|Y|yes|YES) $(MAKE) test || exit $$? ;; \
 		*) echo "Skipping tests."; ;; \
 	esac; \
-	if [ -n "$$ACADOS_SOURCE_DIR" ]; then \
-		export DYLD_LIBRARY_PATH="$$ACADOS_SOURCE_DIR/lib$${DYLD_LIBRARY_PATH:+:$$DYLD_LIBRARY_PATH}"; \
-	fi; \
 	$(SKBUILD_RUNTIME_ENV) PYTHONPATH="$(CURDIR)$${PYTHONPATH:+:$$PYTHONPATH}" $(VENV_PY) -m controller.cli run --config "$$sim_config_file"
 
-# Run 10x10 MPC dt/horizon sweep and persist best per-profile winners.
+# Run 10x10 MPC dt/horizon sweep and persist the best winner.
 sweep:
 	@$(MAKE) venv
 	@if ! $(VENV_PY) -m pip --version >/dev/null 2>&1; then \
@@ -441,9 +410,6 @@ sweep:
 		echo "Error: shared parameter config not found: $(SIM_SHARED_CONFIG)"; \
 		exit 1; \
 	fi
-	@if [ -n "$$ACADOS_SOURCE_DIR" ]; then \
-		export DYLD_LIBRARY_PATH="$$ACADOS_SOURCE_DIR/lib$${DYLD_LIBRARY_PATH:+:$$DYLD_LIBRARY_PATH}"; \
-	fi; \
 	$(SKBUILD_RUNTIME_ENV) PYTHONPATH="$(CURDIR)$${PYTHONPATH:+:$$PYTHONPATH}" \
 		$(VENV_PY) scripts/run_mpc_sweep.py \
 			--base-config "$(SIM_SHARED_CONFIG)" \
@@ -463,46 +429,6 @@ comparison:
 		fi; \
 	fi
 	$(SKBUILD_RUNTIME_ENV) PYTHONPATH="$(CURDIR)$${PYTHONPATH:+:$$PYTHONPATH}" $(VENV_PY) scripts/compare_simulations.py $(COMPARE_ARGS)
-
-# Run one mission through all six canonical profiles with the thesis fairness baseline config.
-fairness-run:
-	@$(MAKE) venv
-	@if [ -z "$(FAIRNESS_MISSION)" ]; then \
-		echo "Error: set FAIRNESS_MISSION=missions/<Mission>.json"; \
-		echo "Example: make fairness-run FAIRNESS_MISSION=missions/DoubleSpiral.json"; \
-		exit 2; \
-	fi
-	@if [ ! -f "$(FAIRNESS_BASELINE_CONFIG)" ]; then \
-		echo "Error: fairness baseline config not found: $(FAIRNESS_BASELINE_CONFIG)"; \
-		exit 2; \
-	fi
-	@for profile in \
-		cpp_linearized_rti_osqp \
-		cpp_hybrid_rti_osqp \
-		cpp_nonlinear_rti_osqp \
-		cpp_nonlinear_fullnlp_ipopt \
-		cpp_nonlinear_rti_hpipm \
-		cpp_nonlinear_sqp_hpipm; do \
-		echo "Running fairness mission with profile: $$profile"; \
-		if [ -n "$(FAIRNESS_DURATION)" ]; then \
-			$(SKBUILD_RUNTIME_ENV) PYTHONPATH="$(CURDIR)$${PYTHONPATH:+:$$PYTHONPATH}" \
-				$(VENV_PY) -m controller.cli run --no-anim --mission "$(FAIRNESS_MISSION)" \
-				--config "$(FAIRNESS_BASELINE_CONFIG)" --duration "$(FAIRNESS_DURATION)" \
-				--controller-profile "$$profile" || exit $$?; \
-		else \
-			$(SKBUILD_RUNTIME_ENV) PYTHONPATH="$(CURDIR)$${PYTHONPATH:+:$$PYTHONPATH}" \
-				$(VENV_PY) -m controller.cli run --no-anim --mission "$(FAIRNESS_MISSION)" \
-				--config "$(FAIRNESS_BASELINE_CONFIG)" --controller-profile "$$profile" || exit $$?; \
-		fi; \
-	done
-	@echo "Completed fairness batch for mission: $(FAIRNESS_MISSION)"
-	@echo "Next: make fairness-check FAIRNESS_ARGS=\"--mission $$(basename \"$(FAIRNESS_MISSION)\" .json)\""
-
-# Validate fairness contract for either explicit runs or a mission token.
-fairness-check:
-	@$(MAKE) venv
-	$(SKBUILD_RUNTIME_ENV) PYTHONPATH="$(CURDIR)$${PYTHONPATH:+:$$PYTHONPATH}" \
-		$(VENV_PY) scripts/validate_fairness_contract.py $(FAIRNESS_ARGS)
 
 # ============================================================================
 # Build targets
@@ -555,12 +481,10 @@ install: venv check-cmake
 	$(VENV_PY) -m pip install "scikit-build-core>=0.3.3" pybind11 "ninja>=1.10"
 	@echo ""
 	@echo "=== Installing project + development dependencies ==="
-	@echo "acados_template will be fetched from the acados source repo during pip install."
-	@echo "acados-based controllers still require compiled acados C libs and ACADOS_SOURCE_DIR at runtime."
 	CMAKE_GENERATOR="$(CMAKE_GENERATOR)" CMAKE_MAKE_PROGRAM="$(CMAKE_MAKE_PROGRAM)" \
 	SKBUILD_CMAKE_EXECUTABLE="$(SYSTEM_CMAKE)" CMAKE_EXECUTABLE="$(SYSTEM_CMAKE)" \
 		$(VENV_PY) -m pip install --no-build-isolation -e ".[dev]"
-	@$(VENV_PY) -c "from controller.shared.python.cpp import _cpp_mpc, _cpp_mpc_runtime, _cpp_sim, _cpp_physics; print('C++ modules loaded OK')"
+	@$(VENV_PY) -c "from controller.shared.python.cpp import _cpp_mpc, _cpp_sim, _cpp_physics; print('C++ modules loaded OK')"
 
 # ============================================================================
 # Quality targets

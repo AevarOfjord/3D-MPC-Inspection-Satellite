@@ -14,12 +14,7 @@ from controller.registry import (
 )
 
 DEFAULT_PROFILE_PARAMETER_FILES: dict[str, str] = {
-    "cpp_linearized_rti_osqp": "controller/linear/profile_parameters.json",
     "cpp_hybrid_rti_osqp": "controller/hybrid/profile_parameters.json",
-    "cpp_nonlinear_rti_osqp": "controller/nonlinear/profile_parameters.json",
-    "cpp_nonlinear_fullnlp_ipopt": "controller/nmpc/profile_parameters.json",
-    "cpp_nonlinear_rti_hpipm": "controller/acados_rti/profile_parameters.json",
-    "cpp_nonlinear_sqp_hpipm": "controller/acados_sqp/profile_parameters.json",
 }
 
 

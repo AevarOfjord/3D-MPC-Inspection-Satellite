@@ -13,7 +13,7 @@ from typing import Any, ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from controller.registry import SUPPORTED_CONTROLLER_PROFILES
+from controller.registry import HYBRID_PROFILE
 from controller.shared.python.control_common.parameter_policy import (
     default_profile_parameter_files,
 )
@@ -499,21 +499,6 @@ class MPCParams(BaseModel):
         le=1000,
         description="Control steps between online DARE terminal updates",
     )
-    sqp_max_iter: int = Field(
-        constants.Constants.SQP_MAX_ITER,
-        ge=1,
-        le=20,
-        description=(
-            "Outer RTI-SQP iterations per control step (1 = single-pass RTI). "
-            "Shared across all profiles to ensure a fair scientific comparison."
-        ),
-    )
-    sqp_tol: float = Field(
-        constants.Constants.SQP_TOL,
-        gt=0.0,
-        le=1.0,
-        description="Outer-loop convergence tolerance (inf-norm on Δu)",
-    )
     terminal_cost_profile: str = Field(
         constants.Constants.TERMINAL_COST_PROFILE,
         description='Terminal cost profile ("diagonal" or "dense_terminal")',
@@ -858,7 +843,7 @@ class MPCCoreParams(BaseModel):
     )
     controller_profile: str = Field(
         "cpp_hybrid_rti_osqp",
-        pattern="^(cpp_hybrid_rti_osqp|cpp_nonlinear_rti_osqp|cpp_linearized_rti_osqp|cpp_nonlinear_fullnlp_ipopt|cpp_nonlinear_rti_hpipm|cpp_nonlinear_sqp_hpipm)$",
+        pattern="^cpp_hybrid_rti_osqp$",
         description=(
             "Controller profile selector using canonical naming "
             "(stack_model_iter_solver)."
@@ -969,21 +954,6 @@ class MPCProfileOverridesByProfile(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     cpp_hybrid_rti_osqp: MPCProfileOverrides = Field(
-        default_factory=MPCProfileOverrides
-    )
-    cpp_nonlinear_rti_osqp: MPCProfileOverrides = Field(
-        default_factory=MPCProfileOverrides
-    )
-    cpp_linearized_rti_osqp: MPCProfileOverrides = Field(
-        default_factory=MPCProfileOverrides
-    )
-    cpp_nonlinear_fullnlp_ipopt: MPCProfileOverrides = Field(
-        default_factory=MPCProfileOverrides
-    )
-    cpp_nonlinear_rti_hpipm: MPCProfileOverrides = Field(
-        default_factory=MPCProfileOverrides
-    )
-    cpp_nonlinear_sqp_hpipm: MPCProfileOverrides = Field(
         default_factory=MPCProfileOverrides
     )
 
@@ -1234,7 +1204,7 @@ class SharedParameterPolicyParams(BaseModel):
     parameters: bool = Field(
         True,
         description=(
-            "If true, enforce shared-only parameter mode (fairness mode) and "
+            "If true, use only the baseline parameters and "
             "disallow per-profile overrides."
         ),
     )
@@ -1249,9 +1219,7 @@ class SharedParameterPolicyParams(BaseModel):
     @field_validator("profile_parameter_files")
     @classmethod
     def validate_profile_parameter_files(cls, value: dict[str, str]) -> dict[str, str]:
-        invalid = sorted(
-            key for key in value.keys() if key not in set(SUPPORTED_CONTROLLER_PROFILES)
-        )
+        invalid = sorted(key for key in value.keys() if key != HYBRID_PROFILE)
         if invalid:
             raise ValueError(
                 "shared.profile_parameter_files contains unsupported profile keys: "
@@ -1308,13 +1276,12 @@ class AppConfig(BaseModel):
                 f"simulation dt ({self.simulation.dt}s)"
             )
         if self.shared.parameters:
-            for profile in SUPPORTED_CONTROLLER_PROFILES:
-                overrides = getattr(self.mpc_profile_overrides, profile)
-                if overrides.base_overrides or overrides.profile_specific:
-                    raise ValueError(
-                        "shared.parameters=true requires empty mpc_profile_overrides "
-                        f"for profile {profile}"
-                    )
+            overrides = self.mpc_profile_overrides.cpp_hybrid_rti_osqp
+            if overrides.base_overrides or overrides.profile_specific:
+                raise ValueError(
+                    "shared.parameters=true requires empty mpc_profile_overrides "
+                    f"for profile {HYBRID_PROFILE}"
+                )
         return self
 
     def to_dict(self) -> dict[str, Any]:

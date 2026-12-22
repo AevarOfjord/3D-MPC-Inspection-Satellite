@@ -91,7 +91,7 @@ def _extension_modules(root: Path) -> list[Path]:
     """
     code = (
         "from controller.shared.python import cpp\n"
-        "for n in ('_cpp_mpc', '_cpp_mpc_runtime', '_cpp_sim', '_cpp_physics'):\n"
+        "for n in ('_cpp_mpc', '_cpp_sim', '_cpp_physics'):\n"
         "    print(getattr(cpp, n).__file__)\n"
     )
     out = subprocess.check_output([sys.executable, "-c", code], cwd=str(root))

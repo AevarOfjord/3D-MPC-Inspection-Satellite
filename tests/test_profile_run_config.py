@@ -37,16 +37,16 @@ def test_write_profile_sim_config_writes_json_file(tmp_path: Path) -> None:
 
     write_profile_sim_config(
         base_config_path=base_path,
-        profile="cpp_nonlinear_rti_osqp",
+        profile="cpp_hybrid_rti_osqp",
         output_path=out_path,
     )
 
     payload = json.loads(out_path.read_text(encoding="utf-8"))
     assert payload["shared"]["parameters"] is False
-    assert payload["mpc_core"]["controller_profile"] == "cpp_nonlinear_rti_osqp"
+    assert payload["mpc_core"]["controller_profile"] == "cpp_hybrid_rti_osqp"
 
 
-def test_persist_profile_sweep_winner_updates_only_target_profile(
+def test_persist_profile_sweep_winner_keeps_other_settings(
     tmp_path: Path,
 ) -> None:
     profile_path = tmp_path / "profile_parameters.json"
@@ -58,10 +58,6 @@ def test_persist_profile_sweep_winner_updates_only_target_profile(
                     "cpp_hybrid_rti_osqp": {
                         "base_overrides": {"Q_contour": 123.0},
                         "profile_specific": {"allow_stale_stage_reuse": True},
-                    },
-                    "cpp_nonlinear_rti_osqp": {
-                        "base_overrides": {"Q_contour": 999.0},
-                        "profile_specific": {"strict_integrity": False},
                     },
                 },
             },
@@ -81,7 +77,6 @@ def test_persist_profile_sweep_winner_updates_only_target_profile(
 
     payload = json.loads(profile_path.read_text(encoding="utf-8"))
     hybrid = payload["mpc_profile_overrides"]["cpp_hybrid_rti_osqp"]
-    nonlinear = payload["mpc_profile_overrides"]["cpp_nonlinear_rti_osqp"]
 
     assert payload["mpc"]["prediction_horizon"] == 10
     assert payload["mpc"]["control_horizon"] == 10
@@ -94,5 +89,3 @@ def test_persist_profile_sweep_winner_updates_only_target_profile(
     assert hybrid["base_overrides"]["solver_time_limit"] == 0.008
     assert hybrid["base_overrides"]["Q_contour"] == 123.0
     assert hybrid["profile_specific"]["allow_stale_stage_reuse"] is True
-    assert nonlinear["base_overrides"]["Q_contour"] == 999.0
-    assert nonlinear["profile_specific"]["strict_integrity"] is False

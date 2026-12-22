@@ -356,7 +356,7 @@ export const RunnerView: React.FC<RunnerViewProps> = ({ hasUnsavedSettings = fal
 
   const activeProfile = runnerConfig?.mpc_core.controller_profile ?? 'cpp_hybrid_rti_osqp';
   const activeProfileLabel = CONTROLLER_PROFILE_LABELS[activeProfile as ControllerProfileId];
-  const fairnessMode = runnerConfig?.shared.parameters ?? true;
+  const baselineOnly = runnerConfig?.shared.parameters ?? true;
   const systemReady = systemStatus?.ready_for_runner ?? false;
 
   return (
@@ -517,7 +517,7 @@ export const RunnerView: React.FC<RunnerViewProps> = ({ hasUnsavedSettings = fal
                     Parameter Mode
                   </dt>
                   <dd className="mt-1 text-sm text-[color:var(--v4-text-2)]">
-                    {fairnessMode ? 'Shared Parameters' : 'Individual Parameters'}
+                    {baselineOnly ? 'Baseline Parameters' : 'With Overrides'}
                   </dd>
                 </div>
               </dl>

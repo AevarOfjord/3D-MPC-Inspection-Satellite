@@ -213,8 +213,7 @@ class TestDashboardAPI:
         assert profile_resp.status_code == 200
         cfg = client.get("/runner/config").json()
         assert (
-            cfg["app_config"]["mpc_core"]["controller_profile"]
-            == "cpp_nonlinear_rti_osqp"
+            cfg["app_config"]["mpc_core"]["controller_profile"] == "cpp_hybrid_rti_osqp"
         )
 
     def test_runner_config_warn_ignores_removed_mpc_fields(self, client):

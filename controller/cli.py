@@ -127,16 +127,6 @@ def run(
     config_file: str | None = typer.Option(
         None, "--config", "-c", help="Path to config overrides file (JSON)"
     ),
-    controller_profile: str | None = typer.Option(
-        None,
-        "--controller-profile",
-        help=(
-            "Controller profile override: cpp_linearized_rti_osqp, "
-            "cpp_hybrid_rti_osqp, cpp_nonlinear_rti_osqp, "
-            "cpp_nonlinear_fullnlp_ipopt, cpp_nonlinear_rti_hpipm, or "
-            "cpp_nonlinear_sqp_hpipm."
-        ),
-    ),
 ):
     """
     Run the Satellite MPC Simulation.
@@ -319,29 +309,6 @@ def run(
                     "[yellow]Warning: provided duration is below estimated required "
                     f"duration ({required_duration_hint:.1f}s).[/yellow]"
                 )
-    if controller_profile:
-        profile = str(controller_profile).strip().lower()
-        if profile not in {
-            "cpp_linearized_rti_osqp",
-            "cpp_hybrid_rti_osqp",
-            "cpp_nonlinear_rti_osqp",
-            "cpp_nonlinear_fullnlp_ipopt",
-            "cpp_nonlinear_rti_hpipm",
-            "cpp_nonlinear_sqp_hpipm",
-        }:
-            console.print(
-                "[red]Invalid controller profile. Use one of: "
-                "cpp_linearized_rti_osqp, cpp_hybrid_rti_osqp, "
-                "cpp_nonlinear_rti_osqp, cpp_nonlinear_fullnlp_ipopt, "
-                "cpp_nonlinear_rti_hpipm, cpp_nonlinear_sqp_hpipm.[/red]"
-            )
-            raise typer.Exit(code=1)
-        if config_overrides is None:
-            config_overrides = {}
-        if "mpc_core" not in config_overrides:
-            config_overrides["mpc_core"] = {}
-        config_overrides["mpc_core"]["controller_profile"] = profile
-        console.print(f"  Override: Controller profile = {profile}")
 
     # Create default config if not set by mission
     if simulation_config is None:

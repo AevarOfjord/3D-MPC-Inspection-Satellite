@@ -38,30 +38,14 @@ function stripRemovedMpcFields(
   return sanitized;
 }
 
-function normalizeControllerProfileValue(
-  mpcCore: Record<string, unknown> | null | undefined
-): MpcCoreSettings['controller_profile'] {
-  const profile = mpcCore?.controller_profile;
-  if (typeof profile === 'string') {
-    if ((CONTROLLER_PROFILE_IDS as string[]).includes(profile)) {
-      return profile as ControllerProfileId;
-    }
-    if (profile === 'hybrid') return 'cpp_hybrid_rti_osqp';
-    if (profile === 'nonlinear') return 'cpp_nonlinear_rti_osqp';
-    if (profile === 'linear') return 'cpp_linearized_rti_osqp';
-  }
-  const legacyBackend = mpcCore?.controller_backend;
-  if (legacyBackend === 'v1') return 'cpp_linearized_rti_osqp';
-  return 'cpp_hybrid_rti_osqp';
-}
-
 function sanitizeMpcCore(
   mpcCore: Record<string, unknown> | null | undefined
 ): MpcCoreSettings {
   const normalized: MpcCoreSettings = {
     ...DEFAULT_MPC_CORE_SETTINGS,
     ...(mpcCore as Partial<MpcCoreSettings>),
-    controller_profile: normalizeControllerProfileValue(mpcCore),
+    // The only controller. Removed profiles in older configs fall back to it.
+    controller_profile: 'cpp_hybrid_rti_osqp',
   };
   // Deprecated legacy backend field must never survive normalization/emission.
   delete (normalized as Record<string, unknown>).controller_backend;
@@ -92,8 +76,6 @@ function normalizeProfileOverrideKey(key: string): ControllerProfileId | null {
     return key as ControllerProfileId;
   }
   if (key === 'hybrid') return 'cpp_hybrid_rti_osqp';
-  if (key === 'nonlinear') return 'cpp_nonlinear_rti_osqp';
-  if (key === 'linear') return 'cpp_linearized_rti_osqp';
   return null;
 }
 
@@ -386,34 +368,10 @@ export function validateConfig(config: SettingsConfig): string[] {
   }
   if (!(CONTROLLER_PROFILE_IDS as string[]).includes(mpcCore.controller_profile)) {
     issues.push(
-      'Controller profile must be one of the six canonical profile identifiers.'
+      'Controller profile must be cpp_hybrid_rti_osqp.'
     );
   }
   const profileOverrides = sanitizeMpcProfileOverrides(asRecord(config.mpc_profile_overrides));
-  const selectedProfile = mpcCore.controller_profile;
-  const selectedProfileSpecific = profileOverrides[selectedProfile].profile_specific;
-  const sqpMaxIter = Number(selectedProfileSpecific.sqp_max_iter);
-  if (Number.isFinite(sqpMaxIter) && sqpMaxIter < 1) {
-    issues.push('Profile-specific sqp_max_iter must be >= 1.');
-  }
-  const freezeInterval = Number(selectedProfileSpecific.freeze_refresh_interval_steps);
-  if (Number.isFinite(freezeInterval) && freezeInterval < 1) {
-    issues.push('Profile-specific freeze_refresh_interval_steps must be >= 1.');
-  }
-  const ipoptMaxIter = Number(selectedProfileSpecific.ipopt_max_iter);
-  if (Number.isFinite(ipoptMaxIter) && ipoptMaxIter < 1) {
-    issues.push('Profile-specific ipopt_max_iter must be >= 1.');
-  }
-  const acadosMaxIter = Number(selectedProfileSpecific.acados_max_iter);
-  if (Number.isFinite(acadosMaxIter) && acadosMaxIter < 1) {
-    issues.push('Profile-specific acados_max_iter must be >= 1.');
-  }
-  ['acados_tol_stat', 'acados_tol_eq', 'acados_tol_ineq'].forEach((key) => {
-    const value = Number(selectedProfileSpecific[key]);
-    if (Number.isFinite(value) && value <= 0) {
-      issues.push(`Profile-specific ${key} must be > 0.`);
-    }
-  });
 
   if (shared.parameters) {
     CONTROLLER_PROFILE_IDS.forEach((profileId) => {

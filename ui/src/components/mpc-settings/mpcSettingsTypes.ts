@@ -1,10 +1,4 @@
-export type ControllerProfileId =
-  | 'cpp_linearized_rti_osqp'
-  | 'cpp_hybrid_rti_osqp'
-  | 'cpp_nonlinear_rti_osqp'
-  | 'cpp_nonlinear_fullnlp_ipopt'
-  | 'cpp_nonlinear_rti_hpipm'
-  | 'cpp_nonlinear_sqp_hpipm';
+export type ControllerProfileId = 'cpp_hybrid_rti_osqp';
 
 export interface MpcSettings {
   prediction_horizon: number;
@@ -59,12 +53,7 @@ export interface MpcProfileOverrideSettings {
 }
 
 export interface MpcProfileOverridesSettings {
-  cpp_linearized_rti_osqp: MpcProfileOverrideSettings;
   cpp_hybrid_rti_osqp: MpcProfileOverrideSettings;
-  cpp_nonlinear_rti_osqp: MpcProfileOverrideSettings;
-  cpp_nonlinear_fullnlp_ipopt: MpcProfileOverrideSettings;
-  cpp_nonlinear_rti_hpipm: MpcProfileOverrideSettings;
-  cpp_nonlinear_sqp_hpipm: MpcProfileOverrideSettings;
 }
 
 export interface SharedSettings {

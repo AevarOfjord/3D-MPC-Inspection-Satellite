@@ -60,15 +60,14 @@ describe('MPC settings serialization', () => {
     expect(mpc.coast_min_speed).toBeUndefined();
     expect(mpc.progress_taper_distance).toBeUndefined();
     expect(mpc.progress_slowdown_distance).toBeUndefined();
-    expect(mpcCore.controller_profile).toBe('cpp_nonlinear_rti_osqp');
+    // The nonlinear profile was removed, so its settings fall back to hybrid.
+    expect(mpcCore.controller_profile).toBe('cpp_hybrid_rti_osqp');
     expect(mpcCore.controller_backend).toBeUndefined();
     expect(normalized!.shared.parameters).toBe(false);
-    expect(
-      normalized!.shared.profile_parameter_files.cpp_nonlinear_rti_osqp
-    ).toBe('controller/nonlinear/profile_parameters.json');
-    expect(
-      normalized!.mpc_profile_overrides.cpp_nonlinear_rti_osqp.base_overrides.Q_contour
-    ).toBe(4500);
+    expect(Object.keys(normalized!.shared.profile_parameter_files)).toEqual([
+      'cpp_hybrid_rti_osqp',
+    ]);
+    expect(Object.keys(normalized!.mpc_profile_overrides)).toEqual(['cpp_hybrid_rti_osqp']);
   });
 
   it('round-trips canonical v3 payloads without collapsing shared config into mpc_core', async () => {
