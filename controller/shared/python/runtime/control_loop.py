@@ -460,6 +460,7 @@ def update_mpc_control_step(sim: Any) -> None:
     ) = sim.mpc_runner.compute_control_action(
         true_state=current_state,
         previous_thrusters=sim.previous_thrusters,
+        simulation_time=float(sim.simulation_time),
     )
 
     mode_state = getattr(sim, "mode_state", None)

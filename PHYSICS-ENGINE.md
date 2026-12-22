@@ -217,7 +217,17 @@ With realistic physics (the default), each command takes effect `VALVE_DELAY` af
 | Thrust error | 2 % std | Per thruster, redrawn for each command |
 | Disturbance force / torque | 0.1 mN / 0.01 mN*m std | First-order Gauss-Markov, 60 s correlation time |
 
-The MPC model includes none of these. The values are engineering estimates, not measurements of specific hardware.
+The MPC model includes none of these directly. The values are engineering estimates, not measurements of specific hardware.
+
+### State estimator
+
+With realistic physics, `controller/shared/python/runtime/state_estimator.py` filters every measurement before the MPC sees it. It is an error-state Kalman filter over position, velocity, attitude and body rate:
+
+- It predicts with the nominal plant model and the commands already sent, including the known valve delay (plus half the ramp-up time).
+- It corrects the prediction with the noisy measurement, using the configured noise levels to set the gain.
+- Wheel speeds pass through, because no noise is modelled on them.
+
+The filter only smooths what the MPC receives. Mission progress, completion checks and logs still use the true state. Set `physics.use_state_estimator` to `false` to feed raw measurements to the MPC.
 
 `physics.random_seed` (default `0`) makes runs repeatable, so controllers can be compared on the same noise. Set it to `null` for new values each run. `scripts/configs/thesis_fairness_baseline.json` turns all of these effects off.
 
