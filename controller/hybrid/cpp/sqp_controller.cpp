@@ -633,10 +633,24 @@ ControlResultV2 SQPController::get_control_action(const VectorXd& x_current) {
         result.solver_status = static_cast<int>(osqp_work_->info->status_val);
         result.iterations = static_cast<int>(osqp_work_->info->iter);
 
-        // If OSQP reported non-convex (-6) or primal infeasible (-3),
-        // rebuild the workspace so the next call starts fresh.
-        int sv = osqp_work_->info->status_val;
-        if (sv == -6 || sv == -3 || sv == -4) {
+        // Report where the path tracker still is. A default of 0 would send the
+        // reference back to the start of the path.
+        if (path_.valid) {
+            result.path_s = s_runtime_;
+            result.path_s_pred = s_runtime_;
+            auto [s_p, _, pe, epe] = path_.project(x_current.head<3>());
+            result.path_s_proj = s_p;
+            result.path_error = pe;
+            result.path_endpoint_error = epe;
+        }
+
+        // Rebuild the workspace after an infeasible or non-convex problem so the
+        // next call starts fresh. Keep it after a time limit: the problem is
+        // still valid, and a rebuild changes the scaling and step size, which
+        // degrades tracking for the rest of the run.
+        const auto sv = osqp_work_->info->status_val;
+        if (sv == OSQP_NON_CVX || sv == OSQP_PRIMAL_INFEASIBLE
+            || sv == OSQP_DUAL_INFEASIBLE) {
             setup_osqp();
             has_warm_start_ = false;
         }
