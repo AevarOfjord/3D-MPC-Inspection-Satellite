@@ -1,13 +1,13 @@
 # `cpp_hybrid_rti_osqp`
 
-See [README.md](./README.md) in this folder for shared notation and the common path-following problem.
+See [README.md](./README.md) in this folder for notation and the path-following problem.
 
 ## 1. Controller Identity
 
 - Profile ID: `cpp_hybrid_rti_osqp`
 - Solver backend: CasADi linearization in Python, sparse QP solve in C++ with OSQP
 - Controller family: real-time iteration SQP with affine QP subproblem
-- Intended comparison role: pragmatic real-time baseline that prioritizes robustness and continuity of control execution
+- Role: pragmatic real-time baseline that prioritizes robustness and continuity of control execution
 
 ## 2. Problem This Controller Solves
 
@@ -130,26 +130,13 @@ The hybrid profile keeps the RTI-SQP structure, which is computationally cheap, 
 
 For a flight-feasibility discussion, this profile is attractive because it is the closest to a conservative real-time implementation choice.
 
-## 6. Scientific Comparison Notes
-
-### What makes it comparable
-
-- Same state and control definitions as the rest of the stack
-- Same broad path-following objective family
-- Same shared baseline parameter block in fairness mode
-- Same mission/runtime path-reference machinery as the other controller families
-
-### What makes it not perfectly identical
+## 6. Limits of the Formulation
 
 - It solves a QP built from affine dynamics, not the full nonlinear program
 - It uses the implementation-specific C++ QP cost, not the full symbolic cost in its most general form
 - It tolerates stale Jacobian reuse, which changes the effective optimization problem when linearization fails
 
-### Main paper caveat
-
-This profile is best interpreted as the robust real-time RTI-SQP implementation, not as the purest nonlinear benchmark.
-
-## 7. When This Controller Is Likely Best
+## 7. Where This Controller Fits
 
 Likely strongest when:
 

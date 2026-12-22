@@ -10,12 +10,6 @@ controller/
   registry.py
   configs/
   hybrid/
-  nonlinear/
-  linear/
-  nmpc/
-  acados_rti/
-  acados_sqp/
-  acados_shared/
   shared/
     cpp/
     python/
@@ -27,43 +21,36 @@ docs/
 MATH/
 ```
 
-## 2. Controller Profiles
+## 2. Controller Profile
 
-Controller selection is driven by `AppConfig.mpc_core.controller_profile`. Canonical profile IDs are defined in `controller/registry.py`.
+There is one controller. `AppConfig.mpc_core.controller_profile` names it, and the ID is defined in `controller/registry.py`.
 
 | Profile ID | Python entrypoint | Solver family | Main role |
 | --- | --- | --- | --- |
-| `cpp_hybrid_rti_osqp` | `controller.hybrid.python.controller.HybridMPCController` | RTI-SQP + OSQP | pragmatic real-time baseline |
-| `cpp_nonlinear_rti_osqp` | `controller.nonlinear.python.controller.NonlinearMPCController` | RTI/SQP + OSQP | exact stage-wise OSQP benchmark |
-| `cpp_linearized_rti_osqp` | `controller.linear.python.controller.LinearMPCController` | RTI-SQP + OSQP | cheapest frozen-linearization variant |
-| `cpp_nonlinear_fullnlp_ipopt` | `controller.nmpc.python.controller.NmpcController` | full NLP + IPOPT | high-fidelity nonlinear benchmark |
-| `cpp_nonlinear_rti_hpipm` | `controller.acados_rti.python.controller.AcadosRtiController` | acados SQP_RTI + HPIPM | exact-model real-time nonlinear MPC |
-| `cpp_nonlinear_sqp_hpipm` | `controller.acados_sqp.python.controller.AcadosSqpController` | acados SQP + HPIPM | higher-iteration nonlinear benchmark |
+| `cpp_hybrid_rti_osqp` | `controller.hybrid.python.controller.HybridMPCController` | RTI-SQP + OSQP | real-time path following |
 
-Legacy names such as `hybrid`, `nonlinear`, `linear`, `nmpc`, `acados_rti`, and `acados_sqp` are normalized to these canonical IDs before controller creation.
+The registry also handles old names. The `hybrid` alias and the IDs of the five removed profiles are rewritten to `cpp_hybrid_rti_osqp` when the dashboard loads a saved config, and settings stored for a removed profile are dropped with a warning. Building a config directly with a removed ID is an error.
 
-## 3. Shared Parameter and Fairness Contract
+## 3. Baseline and Override Parameters
 
-The comparison workflow is built around one shared baseline:
-
-- `app_config.mpc` is the canonical shared parameter block.
-- `shared.parameters=true` means all profiles use that same shared baseline.
-- `shared.parameters=false` enables active-profile deltas from:
+- `app_config.mpc` is the baseline parameter block.
+- `shared.parameters=true` means only the baseline is used.
+- `shared.parameters=false` applies overrides on top of it from:
   - `shared.profile_parameter_files.<profile>`
   - `mpc_profile_overrides.<profile>.base_overrides`
   - `mpc_profile_overrides.<profile>.profile_specific`
 
-The fairness contract is resolved in:
+Overrides are resolved in:
 
 - `controller/shared/python/control_common/parameter_policy.py`
 - `controller/shared/python/control_common/profile_params.py`
 
-Every run records the active profile plus the shared and effective parameter signatures so cross-profile comparisons can be audited.
+Every run records signatures of the baseline and effective parameters, so two runs can be checked for matching settings.
 
 ## 4. Runtime Flow
 
 1. Config and mission data are loaded through `controller.configs.*` and `controller.shared.python.mission.*`.
-2. `controller.factory.create_controller()` resolves the canonical profile and instantiates the chosen controller.
+2. `controller.factory.create_controller()` checks the profile ID and creates the controller.
 3. Shared runtime logic in `controller.shared.python.runtime.*` handles mode switching, fallback behavior, and contract checks.
 4. Shared simulation logic in `controller.shared.python.simulation.*` propagates the plant and records telemetry.
 5. Dashboard and CLI entrypoints expose the same underlying configuration and runtime stack.
@@ -74,19 +61,16 @@ Compiled extensions are loaded through `controller/shared/python/cpp/__init__.py
 
 Available modules:
 
-- `_cpp_mpc_runtime` for the unified runtime that solves all three OSQP profiles and reports backend capabilities
-- `_cpp_mpc` for direct bindings to the same SQP core (`controller/hybrid/cpp`)
+- `_cpp_mpc` for the SQP core that builds and solves the QP (`controller/hybrid/cpp`)
 - `_cpp_sim` and `_cpp_physics` for plant propagation and orbital utilities
-
-The acados and IPOPT controllers currently use Python orchestration around their own nonlinear transcriptions rather than the OSQP-family C++ QP runtime.
 
 ## 6. UI and API
 
 The UI and backend both preserve the same controller-config shape:
 
-- shared baseline under `mpc`
-- fairness switch under `shared.parameters`
-- per-profile deltas under `mpc_profile_overrides`
+- baseline under `mpc`
+- baseline-only switch under `shared.parameters`
+- overrides under `mpc_profile_overrides`
 
 The main editor lives in:
 
@@ -99,5 +83,5 @@ Use these files as the primary references:
 
 - `README.md` for setup and workflow
 - `PHYSICS-ENGINE.md` for the runtime plant model
-- `MATH/README.md` for the shared controller formulation
-- `MATH/*.md` for controller-specific mathematics
+- `MATH/README.md` for the path-following problem
+- `MATH/cpp_hybrid_rti_osqp.md` for how the controller solves it

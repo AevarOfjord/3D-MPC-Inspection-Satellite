@@ -14,7 +14,7 @@ class HybridMPCController(MPCController):
     solver_type = "RTI-SQP"
     solver_backend = "CasADi+OSQP"
     linearization_mode = "hybrid_tolerant_stage"
-    cpp_module_name = "_cpp_mpc_runtime"
+    cpp_module_name = "_cpp_mpc"
 
     def __init__(self, cfg: AppConfig):
         super().__init__(cfg)

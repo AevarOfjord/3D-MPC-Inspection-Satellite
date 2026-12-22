@@ -727,7 +727,7 @@ export function MPCSettingsView({ onDirtyChange }: MPCSettingsViewProps) {
       : 'Manage readiness checks, runner utilities, packaging, and workspace import/export.';
   const scopeSubtitle =
     mpcScope === 'shared'
-      ? 'Shared comparable parameters used across all six controllers.'
+      ? 'Baseline parameters for the MPC controller.'
       : `${CONTROLLER_PROFILE_LABELS[selectedControllerScope]} common overrides and solver-specific numerical settings.`;
 
   return (
@@ -901,18 +901,18 @@ export function MPCSettingsView({ onDirtyChange }: MPCSettingsViewProps) {
               <>
                 <section className="rounded border border-slate-800 bg-slate-900/60 p-4">
                   <h3 className="mb-4 text-sm font-bold uppercase tracking-wider text-emerald-400">
-                    Fairness Policy
+                    Parameter Mode
                   </h3>
                   <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
                     <ToggleField
-                      label="Use Shared Parameters For All Profiles"
+                      label="Use Baseline Parameters Only"
                       checked={sharedParametersEnabled}
                       onChange={(checked) => updateConfig('shared.parameters', checked)}
                     />
                     <div className="rounded border border-slate-800 bg-slate-950/60 p-3 text-xs text-slate-300">
                       {sharedParametersEnabled
-                        ? 'Fair-comparison mode is active. All six controllers use the shared baseline only.'
-                        : 'Per-profile tuning mode is active. Controller tabs can now apply common overrides and solver-specific numerical settings.'}
+                        ? 'The controller uses the baseline parameters only. Overrides are locked.'
+                        : 'Overrides from the controller tab and its parameter file are applied on top of the baseline.'}
                     </div>
                   </div>
                   <div className="mt-5 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
@@ -970,16 +970,6 @@ export function MPCSettingsView({ onDirtyChange }: MPCSettingsViewProps) {
                       onChange={(v) => updateConfig('mpc.solver_time_limit', v)}
                       isNumber
                       step={0.001}
-                    />
-                    <SelectField
-                      label="Default Controller Profile"
-                      value={String(config?.mpc_core.controller_profile ?? 'cpp_hybrid_rti_osqp')}
-                      onChange={(v) => updateConfig('mpc_core.controller_profile', v)}
-                      options={CONTROLLER_PROFILE_IDS.map((profileId) => ({
-                        label: CONTROLLER_PROFILE_LABELS[profileId],
-                        value: profileId,
-                      }))}
-                      desc="Used as the default profile when a run starts from Default config."
                     />
                   </div>
                 </section>
@@ -1149,128 +1139,6 @@ export function MPCSettingsView({ onDirtyChange }: MPCSettingsViewProps) {
                         }
                         disabled={sharedParametersEnabled}
                       />
-                    )}
-                    {selectedControllerScope === 'cpp_nonlinear_rti_osqp' && (
-                      <>
-                        <ConfigField
-                          label="sqp_max_iter"
-                          value={selectedProfileSpecific.sqp_max_iter ?? 2}
-                          onChange={(v) => updateSelectedProfileSpecific('sqp_max_iter', v)}
-                          isNumber
-                          step={1}
-                          disabled={sharedParametersEnabled}
-                        />
-                        <ConfigField
-                          label="sqp_tol"
-                          value={selectedProfileSpecific.sqp_tol ?? 0.0001}
-                          onChange={(v) => updateSelectedProfileSpecific('sqp_tol', v)}
-                          isNumber
-                          step={0.0001}
-                          disabled={sharedParametersEnabled}
-                        />
-                        <ToggleField
-                          label="strict_integrity"
-                          checked={Boolean(selectedProfileSpecific.strict_integrity ?? true)}
-                          onChange={(checked) =>
-                            updateSelectedProfileSpecific('strict_integrity', checked)
-                          }
-                          disabled={sharedParametersEnabled}
-                        />
-                      </>
-                    )}
-                    {selectedControllerScope === 'cpp_linearized_rti_osqp' && (
-                      <ConfigField
-                        label="freeze_refresh_interval_steps"
-                        value={selectedProfileSpecific.freeze_refresh_interval_steps ?? 1}
-                        onChange={(v) =>
-                          updateSelectedProfileSpecific('freeze_refresh_interval_steps', v)
-                        }
-                        isNumber
-                        step={1}
-                        disabled={sharedParametersEnabled}
-                      />
-                    )}
-                    {selectedControllerScope === 'cpp_nonlinear_fullnlp_ipopt' && (
-                      <ConfigField
-                        label="ipopt_max_iter"
-                        value={selectedProfileSpecific.ipopt_max_iter ?? 3000}
-                        onChange={(v) => updateSelectedProfileSpecific('ipopt_max_iter', v)}
-                        isNumber
-                        step={1}
-                        disabled={sharedParametersEnabled}
-                      />
-                    )}
-                    {selectedControllerScope === 'cpp_nonlinear_rti_hpipm' && (
-                      <>
-                        <ConfigField
-                          label="acados_max_iter"
-                          value={selectedProfileSpecific.acados_max_iter ?? 1}
-                          onChange={(v) => updateSelectedProfileSpecific('acados_max_iter', v)}
-                          isNumber
-                          step={1}
-                          disabled={sharedParametersEnabled}
-                        />
-                        <ConfigField
-                          label="acados_tol_stat"
-                          value={selectedProfileSpecific.acados_tol_stat ?? 0.01}
-                          onChange={(v) => updateSelectedProfileSpecific('acados_tol_stat', v)}
-                          isNumber
-                          step={0.001}
-                          disabled={sharedParametersEnabled}
-                        />
-                        <ConfigField
-                          label="acados_tol_eq"
-                          value={selectedProfileSpecific.acados_tol_eq ?? 0.01}
-                          onChange={(v) => updateSelectedProfileSpecific('acados_tol_eq', v)}
-                          isNumber
-                          step={0.001}
-                          disabled={sharedParametersEnabled}
-                        />
-                        <ConfigField
-                          label="acados_tol_ineq"
-                          value={selectedProfileSpecific.acados_tol_ineq ?? 0.01}
-                          onChange={(v) => updateSelectedProfileSpecific('acados_tol_ineq', v)}
-                          isNumber
-                          step={0.001}
-                          disabled={sharedParametersEnabled}
-                        />
-                      </>
-                    )}
-                    {selectedControllerScope === 'cpp_nonlinear_sqp_hpipm' && (
-                      <>
-                        <ConfigField
-                          label="acados_max_iter"
-                          value={selectedProfileSpecific.acados_max_iter ?? 50}
-                          onChange={(v) => updateSelectedProfileSpecific('acados_max_iter', v)}
-                          isNumber
-                          step={1}
-                          disabled={sharedParametersEnabled}
-                        />
-                        <ConfigField
-                          label="acados_tol_stat"
-                          value={selectedProfileSpecific.acados_tol_stat ?? 0.01}
-                          onChange={(v) => updateSelectedProfileSpecific('acados_tol_stat', v)}
-                          isNumber
-                          step={0.001}
-                          disabled={sharedParametersEnabled}
-                        />
-                        <ConfigField
-                          label="acados_tol_eq"
-                          value={selectedProfileSpecific.acados_tol_eq ?? 0.01}
-                          onChange={(v) => updateSelectedProfileSpecific('acados_tol_eq', v)}
-                          isNumber
-                          step={0.001}
-                          disabled={sharedParametersEnabled}
-                        />
-                        <ConfigField
-                          label="acados_tol_ineq"
-                          value={selectedProfileSpecific.acados_tol_ineq ?? 0.01}
-                          onChange={(v) => updateSelectedProfileSpecific('acados_tol_ineq', v)}
-                          isNumber
-                          step={0.001}
-                          disabled={sharedParametersEnabled}
-                        />
-                      </>
                     )}
                   </div>
                   <div className="mt-4 rounded border border-slate-800 bg-slate-950/60 p-3">

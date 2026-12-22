@@ -62,7 +62,7 @@ make docs-check
 
 - Mission Studio UX polish
 - playback / telemetry inspection improvements
-- controller comparison and sweep reporting
+- controller tuning and sweep reporting
 - installation and reproducibility fixes
 - documentation accuracy and public-facing examples
 

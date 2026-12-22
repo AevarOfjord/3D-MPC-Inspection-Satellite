@@ -10,64 +10,14 @@ from types import MappingProxyType
 from typing import Any
 
 from controller.configs.models import AppConfig
+from controller.registry import HYBRID_PROFILE, normalize_controller_profile
 
 logger = logging.getLogger(__name__)
 
-_SUPPORTED_PROFILES: tuple[str, ...] = (
-    "cpp_hybrid_rti_osqp",
-    "cpp_nonlinear_rti_osqp",
-    "cpp_linearized_rti_osqp",
-    "cpp_nonlinear_fullnlp_ipopt",
-    "cpp_nonlinear_rti_hpipm",
-    "cpp_nonlinear_sqp_hpipm",
-)
-
 _PROFILE_SPECIFIC_DEFAULTS: dict[str, dict[str, Any]] = {
-    "cpp_hybrid_rti_osqp": {
+    HYBRID_PROFILE: {
         "allow_stale_stage_reuse": True,
     },
-    "cpp_nonlinear_rti_osqp": {
-        "strict_integrity": True,
-    },
-    "cpp_linearized_rti_osqp": {
-        "freeze_refresh_interval_steps": 1,
-    },
-    "cpp_nonlinear_fullnlp_ipopt": {
-        "ipopt_max_iter": 3000,
-    },
-    "cpp_nonlinear_rti_hpipm": {
-        "acados_max_iter": 1,
-        "acados_tol_stat": 1e-2,
-        "acados_tol_eq": 1e-2,
-        "acados_tol_ineq": 1e-2,
-    },
-    "cpp_nonlinear_sqp_hpipm": {
-        "acados_max_iter": 50,
-        "acados_tol_stat": 1e-2,
-        "acados_tol_eq": 1e-2,
-        "acados_tol_ineq": 1e-2,
-    },
-}
-
-_PROFILE_SPECIFIC_ALLOWED_KEYS: dict[str, set[str]] = {
-    "cpp_hybrid_rti_osqp": set(
-        _PROFILE_SPECIFIC_DEFAULTS["cpp_hybrid_rti_osqp"].keys()
-    ),
-    "cpp_nonlinear_rti_osqp": set(
-        _PROFILE_SPECIFIC_DEFAULTS["cpp_nonlinear_rti_osqp"].keys()
-    ),
-    "cpp_linearized_rti_osqp": set(
-        _PROFILE_SPECIFIC_DEFAULTS["cpp_linearized_rti_osqp"].keys()
-    ),
-    "cpp_nonlinear_fullnlp_ipopt": set(
-        _PROFILE_SPECIFIC_DEFAULTS["cpp_nonlinear_fullnlp_ipopt"].keys()
-    ),
-    "cpp_nonlinear_rti_hpipm": set(
-        _PROFILE_SPECIFIC_DEFAULTS["cpp_nonlinear_rti_hpipm"].keys()
-    ),
-    "cpp_nonlinear_sqp_hpipm": set(
-        _PROFILE_SPECIFIC_DEFAULTS["cpp_nonlinear_sqp_hpipm"].keys()
-    ),
 }
 
 
@@ -97,12 +47,6 @@ class EffectiveMPCProfileContract:
     effective_signature: str
 
 
-def _normalize_profile(profile: str | None) -> str:
-    if isinstance(profile, str) and profile in _SUPPORTED_PROFILES:
-        return profile
-    return "cpp_hybrid_rti_osqp"
-
-
 def _extract_profile_override_payload(
     cfg: AppConfig, profile: str
 ) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -117,7 +61,7 @@ def _extract_profile_override_payload(
     base_overrides = dict(getattr(section, "base_overrides", {}) or {})
     profile_specific = dict(_PROFILE_SPECIFIC_DEFAULTS[profile])
     incoming_specific = dict(getattr(section, "profile_specific", {}) or {})
-    allowed_keys = _PROFILE_SPECIFIC_ALLOWED_KEYS.get(profile, set())
+    allowed_keys = _PROFILE_SPECIFIC_DEFAULTS[profile].keys()
     for key, value in incoming_specific.items():
         if key in allowed_keys:
             profile_specific[key] = value
@@ -135,7 +79,7 @@ def resolve_effective_mpc_profile_contract(
     profile: str | None,
 ) -> EffectiveMPCProfileContract:
     """Resolve immutable shared/effective profile contract from AppConfig."""
-    normalized_profile = _normalize_profile(profile)
+    normalized_profile = normalize_controller_profile(profile)
     shared_mpc = cfg.mpc.model_dump()
     base_overrides, profile_specific = _extract_profile_override_payload(
         cfg=cfg,

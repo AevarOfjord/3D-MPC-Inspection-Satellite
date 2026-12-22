@@ -22,7 +22,6 @@ Use this checklist before publishing a public-facing branch or release of the pr
 - `make install` works from a clean clone with the documented prerequisites
 - `make ui-build` completes
 - `make run-app` starts successfully
-- acados prerequisites are documented accurately
 
 ## Quality Checks
 

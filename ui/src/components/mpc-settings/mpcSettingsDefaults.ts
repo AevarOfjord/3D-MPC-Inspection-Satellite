@@ -9,32 +9,17 @@ import type {
 } from './mpcSettingsTypes';
 
 export const CONTROLLER_PROFILE_IDS: ControllerProfileId[] = [
-  'cpp_linearized_rti_osqp',
   'cpp_hybrid_rti_osqp',
-  'cpp_nonlinear_rti_osqp',
-  'cpp_nonlinear_fullnlp_ipopt',
-  'cpp_nonlinear_rti_hpipm',
-  'cpp_nonlinear_sqp_hpipm',
 ];
 
 export const CONTROLLER_PROFILE_LABELS: Record<ControllerProfileId, string> = {
-  cpp_linearized_rti_osqp: 'Linearized RTI / OSQP',
   cpp_hybrid_rti_osqp: 'Hybrid RTI / OSQP',
-  cpp_nonlinear_rti_osqp: 'Nonlinear RTI / OSQP',
-  cpp_nonlinear_fullnlp_ipopt: 'Full NLP / IPOPT',
-  cpp_nonlinear_rti_hpipm: 'Nonlinear RTI / HPIPM',
-  cpp_nonlinear_sqp_hpipm: 'Nonlinear SQP / HPIPM',
 };
 
 export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   parameters: true,
   profile_parameter_files: {
-    cpp_linearized_rti_osqp: 'controller/linear/profile_parameters.json',
     cpp_hybrid_rti_osqp: 'controller/hybrid/profile_parameters.json',
-    cpp_nonlinear_rti_osqp: 'controller/nonlinear/profile_parameters.json',
-    cpp_nonlinear_fullnlp_ipopt: 'controller/nmpc/profile_parameters.json',
-    cpp_nonlinear_rti_hpipm: 'controller/acados_rti/profile_parameters.json',
-    cpp_nonlinear_sqp_hpipm: 'controller/acados_sqp/profile_parameters.json',
   },
 };
 
@@ -90,27 +75,7 @@ export const DEFAULT_MPC_CORE_SETTINGS: MpcCoreSettings = {
 };
 
 export const DEFAULT_MPC_PROFILE_OVERRIDES: MpcProfileOverridesSettings = {
-  cpp_linearized_rti_osqp: {
-    base_overrides: {},
-    profile_specific: {},
-  },
   cpp_hybrid_rti_osqp: {
-    base_overrides: {},
-    profile_specific: {},
-  },
-  cpp_nonlinear_rti_osqp: {
-    base_overrides: {},
-    profile_specific: {},
-  },
-  cpp_nonlinear_fullnlp_ipopt: {
-    base_overrides: {},
-    profile_specific: {},
-  },
-  cpp_nonlinear_rti_hpipm: {
-    base_overrides: {},
-    profile_specific: {},
-  },
-  cpp_nonlinear_sqp_hpipm: {
     base_overrides: {},
     profile_specific: {},
   },

@@ -20,6 +20,7 @@ from typing import Any
 
 from controller.configs.paths import DATA_ROOT, SCRIPTS_DIR, SIMULATION_DATA_ROOT
 from controller.configs.simulation_config import SimulationConfig
+from controller.registry import HYBRID_PROFILE
 from controller.shared.python.control_common.profile_run_config import (
     load_json_object,
     normalize_profile_id,
@@ -32,10 +33,6 @@ from controller.shared.python.mission.repository import (
 from controller.shared.python.simulation.artifact_paths import (
     artifact_path,
     resolve_existing_artifact_path,
-)
-from controller.shared.python.simulation.profile_prompt import (
-    SUPPORTED_CONTROLLER_PROFILES,
-    prompt_controller_profile,
 )
 
 os.environ.setdefault("MPLCONFIGDIR", "/tmp/matplotlib")
@@ -752,7 +749,7 @@ def _controller_artifact_paths(output_dir: Path) -> dict[str, Path]:
 
 def _batch_profile_index(summary: dict[str, Any], batch_root: Path) -> dict[str, Any]:
     artifact_paths = {
-        key: os.path.relpath(value, batch_root)
+        key: Path(os.path.relpath(value, batch_root)).as_posix()
         for key, value in (summary.get("artifact_paths") or {}).items()
         if key not in {"controller_dir", "data_dir", "plots_dir"}
     }
@@ -942,27 +939,6 @@ def _write_batch_winner_summary_csv(
     _write_csv(rows, out_path)
 
 
-def _prompt_sweep_scope() -> str:
-    if not sys.stdin.isatty() or not sys.stdout.isatty():
-        return "single"
-    try:
-        import questionary
-
-        selection = questionary.select(
-            "Run sweep for a single controller or all controllers?",
-            choices=[
-                questionary.Choice("Single controller", value="single"),
-                questionary.Choice("All controllers", value="all"),
-            ],
-            qmark="",
-            style=_questionary_style(),
-        ).ask()
-        return selection or "single"
-    except Exception:
-        raw = input("Sweep scope [1=single, 2=all, blank=1]: ").strip()
-        return "all" if raw == "2" else "single"
-
-
 def _prompt_mission_path() -> Path:
     entries = list_mission_entries(source_priority=("local",))
     if not entries:
@@ -1000,20 +976,6 @@ def _resolve_mission_arg(mission_arg: str | None) -> Path:
             return candidate.resolve()
         return resolve_mission_file(mission_arg).resolve()
     return _prompt_mission_path()
-
-
-def _resolve_profiles(
-    *,
-    controller_profile: str | None,
-    all_controllers: bool,
-) -> list[str]:
-    if all_controllers:
-        return list(SUPPORTED_CONTROLLER_PROFILES)
-    if controller_profile:
-        return [normalize_profile_id(controller_profile)]
-    if _prompt_sweep_scope() == "all":
-        return list(SUPPORTED_CONTROLLER_PROFILES)
-    return [prompt_controller_profile()]
 
 
 def run_controller_sweep(
@@ -1116,8 +1078,6 @@ def run_controller_sweep(
 def run_mpc_sweep(
     *,
     mission: str | None,
-    controller_profile: str | None,
-    all_controllers: bool,
     base_config_path: Path | None,
     python_executable: str | None = None,
     output_root: Path | None = None,
@@ -1126,10 +1086,6 @@ def run_mpc_sweep(
     """Run the requested sweep and return the batch output directory."""
     python_executable = python_executable or sys.executable
     mission_path = _resolve_mission_arg(mission)
-    profiles = _resolve_profiles(
-        controller_profile=controller_profile,
-        all_controllers=all_controllers,
-    )
     base_overrides = _load_base_overrides(base_config_path)
 
     batch_root = output_root or (
@@ -1142,7 +1098,7 @@ def run_mpc_sweep(
     comparisons_root.mkdir(parents=True, exist_ok=True)
 
     summaries: list[dict[str, Any]] = []
-    for profile in profiles:
+    for profile in (HYBRID_PROFILE,):
         controller_output_dir = controllers_root / _slug(profile)
         summary = run_controller_sweep(
             controller_profile=profile,
@@ -1171,8 +1127,12 @@ def run_mpc_sweep(
         if base_config_path is not None
         else "",
         "artifact_roots": {
-            "controllers": os.path.relpath(controllers_root, batch_root),
-            "comparisons": os.path.relpath(comparisons_root, batch_root),
+            "controllers": Path(
+                os.path.relpath(controllers_root, batch_root)
+            ).as_posix(),
+            "comparisons": Path(
+                os.path.relpath(comparisons_root, batch_root)
+            ).as_posix(),
         },
         "profiles": [
             _batch_profile_index(summary, batch_root) for summary in summaries
@@ -1192,15 +1152,6 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--mission",
         help="Mission filename or path. Omit for interactive mission selection.",
-    )
-    parser.add_argument(
-        "--controller-profile",
-        help="Single controller profile to sweep. Omit for interactive selection.",
-    )
-    parser.add_argument(
-        "--all-controllers",
-        action="store_true",
-        help="Sweep all supported controller profiles.",
     )
     parser.add_argument(
         "--base-config",
@@ -1226,8 +1177,6 @@ def main(argv: list[str] | None = None) -> int:
     args = _parse_args(list(sys.argv[1:] if argv is None else argv))
     output_dir = run_mpc_sweep(
         mission=args.mission,
-        controller_profile=args.controller_profile,
-        all_controllers=bool(args.all_controllers),
         base_config_path=args.base_config,
         python_executable=args.python_executable,
         output_root=args.output_root,

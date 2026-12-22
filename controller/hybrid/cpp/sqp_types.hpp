@@ -102,10 +102,6 @@ struct MPCV2Params {
     double error_priority_min_vs = 0.01;
     double error_priority_error_speed_gain = 8.0;
 
-    // SQP settings
-    int sqp_max_iter = 1;       // 1 = RTI mode (single QP per step)
-    double sqp_tol = 1e-4;
-
     // OSQP settings
     int osqp_max_iter = 800;
     double osqp_eps_abs = 1e-3;

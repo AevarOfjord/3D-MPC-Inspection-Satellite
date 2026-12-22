@@ -16,9 +16,7 @@ import hashlib
 import json
 import logging
 import sys
-from abc import ABC, abstractmethod
 from collections import deque
-from collections.abc import Callable
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
@@ -44,16 +42,7 @@ _OSQP_EPS_DEFAULT: float = 5e-3
 # --------------------------------------------------------------------------
 # C++ backend import
 # --------------------------------------------------------------------------
-_DEFAULT_CPP_MPC_MODULE = "_cpp_mpc"
-
-_RUNTIME_PROFILE_ENUM_BY_ID: dict[str, str] = {
-    "cpp_hybrid_rti_osqp": "CPP_HYBRID_RTI_OSQP",
-    "cpp_nonlinear_rti_osqp": "CPP_NONLINEAR_RTI_OSQP",
-    "cpp_linearized_rti_osqp": "CPP_LINEARIZED_RTI_OSQP",
-    "cpp_nonlinear_rti_hpipm": "CPP_NONLINEAR_RTI_HPIPM",
-    "cpp_nonlinear_sqp_hpipm": "CPP_NONLINEAR_SQP_HPIPM",
-    "cpp_nonlinear_fullnlp_ipopt": "CPP_NONLINEAR_FULLNLP_IPOPT",
-}
+_CPP_MPC_MODULE = "_cpp_mpc"
 
 # --------------------------------------------------------------------------
 # CasADi codegen (optional — gracefully skip if not yet generated)
@@ -67,75 +56,17 @@ except ImportError:
     pass
 
 
-def _resolve_cpp_bindings(
-    module_name: str,
-    controller_profile: str,
-) -> tuple[type, type, Callable[[Any, Any], Any], str]:
-    """
-    Resolve C++ MPC bindings for a profile-specific module with safe fallback.
-
-    Returns:
-        (SatelliteParams class, MPCV2Params class, SQPController class, loaded module name)
-    """
+def _load_cpp_module() -> Any:
+    """Return the compiled MPC extension, or raise with a rebuild hint."""
     from controller.shared.python import cpp as cpp_extensions
 
-    requested = str(module_name or _DEFAULT_CPP_MPC_MODULE).strip()
-    candidates: list[str] = [requested]
-    if requested != _DEFAULT_CPP_MPC_MODULE:
-        candidates.append(_DEFAULT_CPP_MPC_MODULE)
-
-    import_errors: list[str] = []
-    for candidate in candidates:
-        module = getattr(cpp_extensions, candidate, None)
-        if module is None:
-            import_errors.append(f"{candidate}: module not loaded")
-            continue
-        try:
-            sat_cls = module.SatelliteParams
-            mpc_params_cls = module.MPCV2Params
-            # Unified runtime path (single runtime module for multiple profiles).
-            runtime_cls = getattr(module, "UnifiedMpcRuntime", None)
-            runtime_cfg_cls = getattr(module, "RuntimeConfig", None)
-            runtime_profile_enum = getattr(module, "RuntimeProfile", None)
-            if (
-                runtime_cls is not None
-                and runtime_cfg_cls is not None
-                and runtime_profile_enum is not None
-            ):
-                runtime_profile_name = _RUNTIME_PROFILE_ENUM_BY_ID.get(
-                    controller_profile,
-                    "CPP_HYBRID_RTI_OSQP",
-                )
-                runtime_profile = getattr(runtime_profile_enum, runtime_profile_name)
-
-                def _build_runtime(sat_params: Any, mpc_params: Any) -> Any:
-                    cfg = runtime_cfg_cls()
-                    cfg.profile = runtime_profile
-                    runtime = runtime_cls(sat_params, mpc_params, cfg)
-                    if not bool(getattr(runtime, "backend_available", True)):
-                        raise RuntimeError(
-                            "Unified MPC runtime backend unavailable for profile "
-                            f"{controller_profile}: "
-                            f"{getattr(runtime, 'unavailable_reason', 'unknown reason')}"
-                        )
-                    return runtime
-
-                return sat_cls, mpc_params_cls, _build_runtime, candidate
-
-            controller_cls = module.SQPController
-            return sat_cls, mpc_params_cls, controller_cls, candidate
-        except Exception as exc:
-            import_errors.append(f"{candidate}: {exc}")
-
-    py_ver = (
-        f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
-    )
-    tried = ", ".join(candidates)
-    details = "; ".join(import_errors) if import_errors else "no modules attempted"
-    raise RuntimeError(
-        f"Failed to resolve MPC bindings for modules [{tried}] on Python {py_ver}. "
-        f"Details: {details}"
-    )
+    module = getattr(cpp_extensions, _CPP_MPC_MODULE, None)
+    if module is None:
+        raise RuntimeError(
+            f"C++ MPC module {_CPP_MPC_MODULE} is not available for Python "
+            f"{sys.version.split()[0]}. Run `make install` to build it."
+        )
+    return module
 
 
 def _stable_payload_hash(payload: dict[str, Any]) -> str:
@@ -167,7 +98,7 @@ class SharedMPCContract:
     @classmethod
     def from_app_config(cls, cfg: AppConfig) -> SharedMPCContract:
         mpc_core_payload = cfg.mpc_core.model_dump()
-        # Selector is routing metadata, not part of fairness-tunable MPC knobs.
+        # Selector is routing metadata, not a tunable MPC parameter.
         mpc_core_payload.pop("controller_profile", None)
         payload = {
             "physics": cfg.physics.model_dump(),
@@ -197,93 +128,6 @@ class LinearizationInfo:
     used_stale_fallback: bool = False
 
 
-class _LinearizationStrategy(ABC):
-    """Profile-specific linearization behavior."""
-
-    linearization_mode: str
-
-    @abstractmethod
-    def prepare_linearization(
-        self, controller: MPCController, x_current: np.ndarray
-    ) -> LinearizationInfo:
-        """Evaluate and inject linearization data for the upcoming control solve."""
-
-    @abstractmethod
-    def handle_linearization_failure(
-        self, controller: MPCController, info: LinearizationInfo
-    ) -> bool:
-        """Return True when execution should fail closed before solving."""
-
-    def annotate_solver_metadata(
-        self,
-        extras: dict[str, Any],
-        info: LinearizationInfo,
-    ) -> None:
-        extras["linearization_mode"] = info.linearization_mode
-        extras["linearization_attempted_stages"] = int(info.attempted_stages)
-        extras["linearization_failed_stages"] = int(info.failed_stages)
-        extras["linearization_integrity_failure"] = bool(info.integrity_failure)
-        extras["linearization_integrity_reason"] = info.integrity_reason
-        extras["linearization_used_stale_fallback"] = bool(info.used_stale_fallback)
-
-
-class _HybridLinearizationStrategy(_LinearizationStrategy):
-    linearization_mode = "hybrid_tolerant_stage"
-
-    def prepare_linearization(
-        self, controller: MPCController, x_current: np.ndarray
-    ) -> LinearizationInfo:
-        return controller._evaluate_casadi_linearisation_stagewise(
-            x_current=x_current,
-            strict_integrity=not bool(
-                getattr(controller, "allow_stale_stage_reuse", True)
-            ),
-            linearization_mode=self.linearization_mode,
-        )
-
-    def handle_linearization_failure(
-        self, controller: MPCController, info: LinearizationInfo
-    ) -> bool:
-        return False
-
-
-class _NonlinearLinearizationStrategy(_LinearizationStrategy):
-    linearization_mode = "nonlinear_exact_stage"
-
-    def prepare_linearization(
-        self, controller: MPCController, x_current: np.ndarray
-    ) -> LinearizationInfo:
-        return controller._evaluate_casadi_linearisation_stagewise(
-            x_current=x_current,
-            strict_integrity=bool(
-                getattr(controller, "strict_linearization_integrity", True)
-            ),
-            linearization_mode=self.linearization_mode,
-        )
-
-    def handle_linearization_failure(
-        self, controller: MPCController, info: LinearizationInfo
-    ) -> bool:
-        return bool(info.integrity_failure)
-
-
-class _LinearFrozenLinearizationStrategy(_LinearizationStrategy):
-    linearization_mode = "linear_frozen_step"
-
-    def prepare_linearization(
-        self, controller: MPCController, x_current: np.ndarray
-    ) -> LinearizationInfo:
-        return controller._evaluate_casadi_linearisation_frozen_step(
-            x_current=x_current,
-            linearization_mode=self.linearization_mode,
-        )
-
-    def handle_linearization_failure(
-        self, controller: MPCController, info: LinearizationInfo
-    ) -> bool:
-        return False
-
-
 class MPCController(Controller):
     """
     RTI-SQP Satellite MPC Controller (CasADi + OSQP).
@@ -297,7 +141,7 @@ class MPCController(Controller):
     solver_type: str = "RTI-SQP"
     solver_backend: str = "CasADi+OSQP"
     linearization_mode: str = "hybrid_tolerant_stage"
-    cpp_module_name: str = _DEFAULT_CPP_MPC_MODULE
+    cpp_module_name: str = _CPP_MPC_MODULE
 
     # ------------------------------------------------------------------
     # Construction
@@ -324,9 +168,6 @@ class MPCController(Controller):
         self.linearization_mode = str(
             getattr(self, "linearization_mode", self.__class__.linearization_mode)
         )
-        self.cpp_module_name = str(
-            getattr(self, "cpp_module_name", self.__class__.cpp_module_name)
-        )
 
         self.effective_contract: EffectiveMPCProfileContract = (
             resolve_effective_mpc_profile_contract(
@@ -346,21 +187,10 @@ class MPCController(Controller):
             effective_mpc=dict(self.effective_contract.effective_mpc),
             profile_specific=dict(self.effective_contract.profile_specific),
         )
-        (
-            self._satellite_params_cls,
-            self._mpc_params_cls,
-            self._sqp_controller_cls,
-            self._cpp_backend_module,
-        ) = _resolve_cpp_bindings(
-            self.cpp_module_name,
-            self.controller_profile,
-        )
-        self._linearization_strategy = self._build_linearization_strategy(
-            self.linearization_mode
-        )
+        cpp_module = _load_cpp_module()
 
         # Build C++ SatelliteParams (same struct as V1)
-        sat = self._satellite_params_cls()
+        sat = cpp_module.SatelliteParams()
         sat.dt = self._dt
         sat.mass = self.total_mass
         sat.inertia = self.moment_of_inertia
@@ -381,7 +211,7 @@ class MPCController(Controller):
         self._sat_params = sat
 
         # Build MPC parameters
-        mpc_p = self._mpc_params_cls()
+        mpc_p = cpp_module.MPCV2Params()
         mpc_p.prediction_horizon = self.N
         mpc_p.control_horizon = self.control_horizon
         mpc_p.dt = self._dt
@@ -433,10 +263,6 @@ class MPCController(Controller):
             self.error_priority_error_speed_gain
         )
 
-        # SQP
-        mpc_p.sqp_max_iter = int(self.sqp_max_iter)
-        mpc_p.sqp_tol = float(self.sqp_tol)
-
         # OSQP
         mpc_p.osqp_max_iter = _OSQP_MAX_ITER_DEFAULT
         mpc_p.osqp_eps_abs = _OSQP_EPS_DEFAULT
@@ -461,7 +287,7 @@ class MPCController(Controller):
         mpc_p.solver_fallback_decay_s = float(self.solver_fallback_decay_s)
         mpc_p.solver_fallback_zero_after_s = float(self.solver_fallback_zero_after_s)
 
-        self._cpp = self._sqp_controller_cls(sat, mpc_p)
+        self._cpp = cpp_module.SQPController(sat, mpc_p)
 
         # Build CasADi dynamics evaluator (if available)
         self._dynamics = None
@@ -496,10 +322,6 @@ class MPCController(Controller):
 
         self.nx = 17
         self.nu = self.num_rw_axes + self.num_thrusters
-        self._linear_frozen_cache: (
-            tuple[list[np.ndarray], list[np.ndarray], list[np.ndarray]] | None
-        ) = None
-        self._linear_step_counter = 0
 
         # Convenience scalar used by legacy code paths for RW denormalization.
         # Per-wheel limits are in self.rw_torque_limits (preferred).
@@ -528,15 +350,6 @@ class MPCController(Controller):
     @property
     def prediction_horizon(self) -> int:
         return self.N
-
-    def _build_linearization_strategy(
-        self, linearization_mode: str
-    ) -> _LinearizationStrategy:
-        if linearization_mode == "nonlinear_exact_stage":
-            return _NonlinearLinearizationStrategy()
-        if linearization_mode == "linear_frozen_step":
-            return _LinearFrozenLinearizationStrategy()
-        return _HybridLinearizationStrategy()
 
     def _assert_shared_contract_integrity(self) -> None:
         if self.shared_contract.signature != self._shared_contract_signature:
@@ -580,122 +393,11 @@ class MPCController(Controller):
             except Exception:
                 pass
 
-        # --- CasADi linearisation (Python-side) + profile-specific solve orchestration ---
-        linearization_info = LinearizationInfo(
-            linearization_mode=self.linearization_mode
-        )
-        nonlinear_outer_iterations = 1
-        nonlinear_outer_residual: float | None = None
-        nonlinear_outer_converged = False
-        result = None
+        # --- CasADi linearisation (Python-side) ---
+        linearization_info = self._evaluate_casadi_linearisation(x_input)
 
-        # Nonlinear profile: run a true outer loop in Python orchestration.
-        # Each iteration re-evaluates stage Jacobians, solves once, and
-        # warm-starts the next iteration.
-        if (
-            self.linearization_mode == "nonlinear_exact_stage"
-            and self._f_and_jacs is not None
-            and int(self.sqp_max_iter) > 1
-        ):
-            max_outer_iter = max(1, int(self.sqp_max_iter))
-            total_attempted_stages = 0
-            total_failed_stages = 0
-            used_stale_fallback = False
-            total_solve_time = 0.0
-            last_u_full: np.ndarray | None = None
-
-            for outer_idx in range(max_outer_iter):
-                iter_info = self._linearization_strategy.prepare_linearization(
-                    controller=self,
-                    x_current=x_input,
-                )
-                total_attempted_stages += int(iter_info.attempted_stages)
-                total_failed_stages += int(iter_info.failed_stages)
-                used_stale_fallback = used_stale_fallback or bool(
-                    iter_info.used_stale_fallback
-                )
-                linearization_info = iter_info
-
-                if self._linearization_strategy.handle_linearization_failure(
-                    controller=self,
-                    info=iter_info,
-                ):
-                    linearization_info.attempted_stages = int(total_attempted_stages)
-                    linearization_info.failed_stages = int(total_failed_stages)
-                    linearization_info.used_stale_fallback = bool(used_stale_fallback)
-                    return self._build_integrity_failure_fallback(
-                        previous_thrusters=previous_thrusters,
-                        s_for_state=s_for_state,
-                        linearization_info=linearization_info,
-                    )
-
-                iter_result = self._cpp.get_control_action(x_input)
-                result = iter_result
-                nonlinear_outer_iterations = int(outer_idx + 1)
-                total_solve_time += float(getattr(iter_result, "solve_time", 0.0))
-
-                u_candidate = np.array(iter_result.u, dtype=float)
-                if last_u_full is not None and u_candidate.shape == last_u_full.shape:
-                    nonlinear_outer_residual = float(
-                        np.linalg.norm(u_candidate - last_u_full, ord=np.inf)
-                    )
-                    if nonlinear_outer_residual <= float(self.sqp_tol):
-                        nonlinear_outer_converged = True
-                        break
-                last_u_full = u_candidate
-
-                if outer_idx < max_outer_iter - 1:
-                    try:
-                        self._cpp.set_warm_start_control(u_candidate)
-                    except Exception:
-                        pass
-                    if self._path_set:
-                        try:
-                            # Keep run-level path progress consistent while iterating
-                            # internally within one control step.
-                            self._cpp.set_current_path_s(float(s_for_state))
-                            self.s = float(s_for_state)
-                        except Exception:
-                            pass
-
-            linearization_info.attempted_stages = int(total_attempted_stages)
-            linearization_info.failed_stages = int(total_failed_stages)
-            linearization_info.used_stale_fallback = bool(used_stale_fallback)
-
-            if result is None:
-                result = self._cpp.get_control_action(x_input)
-                nonlinear_outer_iterations = 1
-            try:
-                result.solve_time = float(total_solve_time)
-            except Exception:
-                pass
-            try:
-                result.sqp_iterations = int(nonlinear_outer_iterations)
-            except Exception:
-                pass
-            if nonlinear_outer_residual is not None:
-                try:
-                    result.sqp_kkt_residual = float(nonlinear_outer_residual)
-                except Exception:
-                    pass
-        else:
-            if self._f_and_jacs is not None:
-                linearization_info = self._linearization_strategy.prepare_linearization(
-                    controller=self,
-                    x_current=x_input,
-                )
-                if self._linearization_strategy.handle_linearization_failure(
-                    controller=self,
-                    info=linearization_info,
-                ):
-                    return self._build_integrity_failure_fallback(
-                        previous_thrusters=previous_thrusters,
-                        s_for_state=s_for_state,
-                        linearization_info=linearization_info,
-                    )
-
-            # --- Solve QP in C++ ---
-            result = self._cpp.get_control_action(x_input)
+        # --- Solve QP in C++ ---
+        result = self._cpp.get_control_action(x_input)
 
         self.solve_times.append(result.solve_time)
 
@@ -768,18 +470,13 @@ class MPCController(Controller):
             "timing_solve_only_s": float(getattr(result, "t_solve_only_s", 0.0)),
             "sqp_iterations": getattr(result, "sqp_iterations", 1),
             "sqp_kkt_residual": getattr(result, "sqp_kkt_residual", 0.0),
-            "sqp_outer_iterations": int(nonlinear_outer_iterations),
-            "sqp_outer_residual": nonlinear_outer_residual,
-            "sqp_outer_converged": bool(nonlinear_outer_converged),
             "controller_core": self.controller_core,
             "controller_profile": self.controller_profile,
-            "cpp_backend_module": self._cpp_backend_module,
+            "cpp_backend_module": self.cpp_module_name,
             "shared_params_hash": self.shared_params_hash,
             "effective_params_hash": self.effective_params_hash,
             "override_diff": dict(self.profile_override_diff),
             "profile_specific_params": dict(self.profile_specific_params),
-            "sqp_max_iter_config": int(self.sqp_max_iter),
-            "sqp_tol_config": float(self.sqp_tol),
             "path_s": path_s,
             "path_s_proj": float(path_s_proj) if path_s_proj is not None else None,
             "path_v_s": v_s,
@@ -806,25 +503,18 @@ class MPCController(Controller):
                 getattr(result, "degenerate_tangent_fallback_count", 0) or 0
             ),
         }
-        self._linearization_strategy.annotate_solver_metadata(
-            extras=extras,
-            info=linearization_info,
+        extras["linearization_attempted_stages"] = int(
+            linearization_info.attempted_stages
         )
-        if self.linearization_mode == "linear_frozen_step":
-            extras["linear_frozen_refresh_interval_steps"] = int(
-                self.freeze_refresh_interval_steps
-            )
-            extras["linear_frozen_refreshed"] = bool(
-                linearization_info.attempted_stages > 0
-            )
-        if self.linearization_mode == "hybrid_tolerant_stage":
-            extras["hybrid_allow_stale_stage_reuse"] = bool(
-                self.allow_stale_stage_reuse
-            )
-        if self.linearization_mode == "nonlinear_exact_stage":
-            extras["nonlinear_strict_integrity"] = bool(
-                self.strict_linearization_integrity
-            )
+        extras["linearization_failed_stages"] = int(linearization_info.failed_stages)
+        extras["linearization_integrity_failure"] = bool(
+            linearization_info.integrity_failure
+        )
+        extras["linearization_integrity_reason"] = linearization_info.integrity_reason
+        extras["linearization_used_stale_fallback"] = bool(
+            linearization_info.used_stale_fallback
+        )
+        extras["hybrid_allow_stale_stage_reuse"] = bool(self.allow_stale_stage_reuse)
         return u_phys, extras
 
     def reset(self) -> None:
@@ -968,16 +658,15 @@ class MPCController(Controller):
     # CasADi linearisation bridge
     # ------------------------------------------------------------------
 
-    def _evaluate_casadi_linearisation_stagewise(
+    def _evaluate_casadi_linearisation(
         self,
         x_current: np.ndarray,
-        strict_integrity: bool,
-        linearization_mode: str,
     ) -> LinearizationInfo:
         """Evaluate CasADi dynamics at each horizon stage and inject into C++."""
+        strict_integrity = not self.allow_stale_stage_reuse
         info = LinearizationInfo(
-            linearization_mode=linearization_mode,
-            strict_mode=bool(strict_integrity),
+            linearization_mode=self.linearization_mode,
+            strict_mode=strict_integrity,
         )
         if self._f_and_jacs is None:
             return info
@@ -1036,171 +725,6 @@ class MPCController(Controller):
             self._cpp.set_stage_linearisation(k, A_k, B_k, d_k)
 
         return info
-
-    def _evaluate_casadi_linearisation_frozen_step(
-        self,
-        x_current: np.ndarray,
-        linearization_mode: str,
-    ) -> LinearizationInfo:
-        """Freeze Jacobians once per step and reuse them across the horizon."""
-        info = LinearizationInfo(
-            linearization_mode=linearization_mode,
-            strict_mode=False,
-        )
-        if self._f_and_jacs is None:
-            return info
-        if not hasattr(self._cpp, "set_all_linearisations"):
-            return info
-
-        N = self._cpp.prediction_horizon
-        p = self._casadi_params
-        refresh_interval = max(
-            1, int(getattr(self, "freeze_refresh_interval_steps", 1))
-        )
-        self._linear_step_counter += 1
-        should_refresh = (
-            self._linear_frozen_cache is None
-            or refresh_interval == 1
-            or ((self._linear_step_counter - 1) % refresh_interval == 0)
-        )
-
-        if not should_refresh and self._linear_frozen_cache is not None:
-            As, Bs, ds = self._linear_frozen_cache
-            self._cpp.set_all_linearisations(As, Bs, ds)
-            info.attempted_stages = 0
-            return info
-
-        info.attempted_stages = int(N)
-
-        x0 = np.array(self._cpp.get_stage_state(0), dtype=float)
-        u0 = np.array(self._cpp.get_stage_control(0), dtype=float)
-        if np.linalg.norm(x0[:3]) < 1e-6:
-            x0 = np.array(x_current, dtype=float)
-
-        try:
-            result = self._f_and_jacs(x0, u0, p, self._dt)
-            x_next0 = np.array(result[0]).ravel()
-            A0 = np.array(result[1])
-            B0 = np.array(result[2])
-            if not (
-                np.all(np.isfinite(A0))
-                and np.all(np.isfinite(B0))
-                and np.all(np.isfinite(x_next0))
-            ):
-                raise ValueError("Frozen-step linearization produced non-finite values")
-            d0 = x_next0 - A0 @ x0 - B0 @ u0
-            As = [A0] * N
-            Bs = [B0] * N
-            ds = [d0] * N
-            self._cpp.set_all_linearisations(As, Bs, ds)
-            self._linear_frozen_cache = (As, Bs, ds)
-        except Exception:
-            info.failed_stages = int(N)
-            info.used_stale_fallback = True
-            info.integrity_reason = "frozen_step_linearization_failed"
-            logger.debug("Frozen-step CasADi eval failed", exc_info=True)
-
-        return info
-
-    def _build_integrity_failure_fallback(
-        self,
-        previous_thrusters: np.ndarray | None,
-        s_for_state: float,
-        linearization_info: LinearizationInfo,
-    ) -> tuple[np.ndarray, dict[str, Any]]:
-        """Fail-closed fallback used by strict nonlinear profile."""
-        rw_fallback = np.zeros(self.num_rw_axes, dtype=float)
-        if (
-            previous_thrusters is not None
-            and len(previous_thrusters) == self.num_thrusters
-        ):
-            thruster_fallback = np.clip(
-                np.array(previous_thrusters, dtype=float),
-                0.0,
-                1.0,
-            )
-        else:
-            thruster_fallback = np.zeros(self.num_thrusters, dtype=float)
-        u_phys = np.concatenate((rw_fallback, thruster_fallback)).astype(
-            float, copy=False
-        )
-        path_len = float(self._path_length) if self._path_length > 0 else 0.0
-        path_s = float(self.s if self._path_set else s_for_state)
-        progress = float(path_s / path_len) if path_len > 1e-9 else 0.0
-        remaining = float(path_len - path_s) if path_len > 0 else 0.0
-        extras: dict[str, Any] = {
-            "status": -1,
-            "status_name": "FAILED",
-            "solver_status": "linearization_integrity_failed",
-            "timeout": False,
-            "solve_time": 0.0,
-            "iterations": None,
-            "objective_value": None,
-            "solver_type": self.solver_type,
-            "solver_backend": self.solver_backend,
-            "linearization_mode": self.linearization_mode,
-            "solver_time_limit": self.solver_time_limit,
-            "solver_fallback": True,
-            "solver_fallback_reason": "linearization_integrity_failed",
-            "solver_success": False,
-            "time_limit_exceeded": False,
-            "fallback_active": True,
-            "fallback_age_s": 0.0,
-            "fallback_scale": 1.0,
-            "timing_linearization_s": 0.0,
-            "timing_cost_update_s": 0.0,
-            "timing_constraint_update_s": 0.0,
-            "timing_matrix_update_s": 0.0,
-            "timing_warmstart_s": 0.0,
-            "timing_solve_only_s": 0.0,
-            "sqp_iterations": 0,
-            "sqp_kkt_residual": 0.0,
-            "sqp_outer_iterations": 0,
-            "sqp_outer_residual": None,
-            "sqp_outer_converged": False,
-            "controller_core": self.controller_core,
-            "controller_profile": self.controller_profile,
-            "cpp_backend_module": self._cpp_backend_module,
-            "shared_params_hash": self.shared_params_hash,
-            "effective_params_hash": self.effective_params_hash,
-            "override_diff": dict(self.profile_override_diff),
-            "profile_specific_params": dict(self.profile_specific_params),
-            "sqp_max_iter_config": int(self.sqp_max_iter),
-            "sqp_tol_config": float(self.sqp_tol),
-            "path_s": path_s,
-            "path_s_proj": self._last_path_projection.get("s_proj"),
-            "path_v_s": 0.0,
-            "path_progress": progress,
-            "path_remaining": remaining,
-            "path_error": self._last_path_projection.get("path_error"),
-            "path_endpoint_error": self._last_path_projection.get("endpoint_error"),
-            "path_s_pred": path_s,
-            "ref_heading_step_deg": 0.0,
-            "ref_quat_step_deg_max_horizon": 0.0,
-            "ref_slew_limited_fraction": 0.0,
-            "terminal_progress_reward_active": False,
-            "degenerate_tangent_fallback_count": 0,
-        }
-        self._linearization_strategy.annotate_solver_metadata(
-            extras=extras,
-            info=linearization_info,
-        )
-        if self.linearization_mode == "linear_frozen_step":
-            extras["linear_frozen_refresh_interval_steps"] = int(
-                self.freeze_refresh_interval_steps
-            )
-            extras["linear_frozen_refreshed"] = bool(
-                linearization_info.attempted_stages > 0
-            )
-        if self.linearization_mode == "hybrid_tolerant_stage":
-            extras["hybrid_allow_stale_stage_reuse"] = bool(
-                self.allow_stale_stage_reuse
-            )
-        if self.linearization_mode == "nonlinear_exact_stage":
-            extras["nonlinear_strict_integrity"] = bool(
-                self.strict_linearization_integrity
-            )
-        return u_phys, extras
 
     # ------------------------------------------------------------------
     # Helpers
@@ -1325,22 +849,8 @@ class MPCController(Controller):
             mpc_val("ref_quat_terminal_rate_scale", 2.0)
         )
 
-        self.sqp_max_iter = int(max(1, mpc_val("sqp_max_iter", 1)))
-        self.sqp_tol = float(max(1e-9, mpc_val("sqp_tol", 1e-4)))
-        self.strict_linearization_integrity = bool(
-            resolved_specific.get(
-                "strict_integrity",
-                self.linearization_mode == "nonlinear_exact_stage",
-            )
-        )
         self.allow_stale_stage_reuse = bool(
-            resolved_specific.get(
-                "allow_stale_stage_reuse",
-                self.linearization_mode != "nonlinear_exact_stage",
-            )
-        )
-        self.freeze_refresh_interval_steps = int(
-            max(1, resolved_specific.get("freeze_refresh_interval_steps", 1))
+            resolved_specific.get("allow_stale_stage_reuse", True)
         )
 
         self.recover_contour_scale = mpc_core.recover_contour_scale

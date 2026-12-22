@@ -19,27 +19,27 @@ def test_create_data_directories_includes_controller_profile(
 ) -> None:
     monkeypatch.setattr(simulation_io_module, "SIMULATION_DATA_ROOT", tmp_path)
 
-    sim = _DummySim(profile="cpp_nonlinear_rti_hpipm")
+    sim = _DummySim(profile="cpp_hybrid_rti_osqp")
     io = SimulationIO(sim)
 
     run_dir = io.create_data_directories()
 
     assert run_dir.exists()
-    assert "__nonlinear_rti_hpipm__auto" in run_dir.name
+    assert "__hybrid_rti_osqp__auto" in run_dir.name
     assert (run_dir / "Data").exists()
     assert (run_dir / "Plots").exists()
 
 
 def test_sanitize_run_token_normalizes_unsafe_characters() -> None:
-    token = SimulationIO._sanitize_run_token("  cpp nonlinear/rti:hpipm  ")
-    assert token == "cpp_nonlinear_rti_hpipm"
+    token = SimulationIO._sanitize_run_token("  cpp hybrid/rti:osqp  ")
+    assert token == "cpp_hybrid_rti_osqp"
 
 
 def test_resolve_unique_run_dir_adds_numeric_suffix(tmp_path: Path) -> None:
-    sim = _DummySim(profile="cpp_linearized_rti_osqp")
+    sim = _DummySim(profile="cpp_hybrid_rti_osqp")
     io = SimulationIO(sim)
 
-    base_name = "04-03-2026_15-30-00__linearized_rti_osqp__simplesway"
+    base_name = "04-03-2026_15-30-00__hybrid_rti_osqp__simplesway"
     existing = tmp_path / base_name
     existing.mkdir(parents=True, exist_ok=True)
 
