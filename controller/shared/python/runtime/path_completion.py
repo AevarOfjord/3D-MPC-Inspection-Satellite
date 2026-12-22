@@ -175,8 +175,14 @@ def get_path_completion_status(sim: Any) -> dict[str, Any]:
             state_ok = None
             validator_available = False
 
-    if state_ok is None:
-        state_ok = pos_ok
+    # The validator compares with the controller's moving reference, which can lag
+    # behind the end of the path. The mission only ends at the path endpoint, so
+    # that distance has to be within tolerance too, on entry and during the hold.
+    threshold_status["position"] = bool(threshold_status["position"] and pos_ok)
+    hold_threshold_status["position"] = bool(
+        hold_threshold_status["position"] and pos_ok
+    )
+    state_ok = pos_ok if state_ok is None else bool(state_ok and pos_ok)
     if not validator_available:
         threshold_status["position"] = bool(pos_ok)
         threshold_status["angle"] = bool(pos_ok)

@@ -1,0 +1,12 @@
+site_name: Orbital Inspector
+repo_url: https://github.com/AevarOfjord/3D-MPC-Inspection-Satellite
+docs_dir: docs
+site_dir: build/site
+theme:
+  name: material
+exclude_docs: |
+  plans/
+nav:
+  - Home: index.md
+  - Migration: MIGRATION.md
+  - GitHub launch checklist: github-launch-checklist.md

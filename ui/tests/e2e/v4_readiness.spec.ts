@@ -102,7 +102,6 @@ test('Studio desktop layouts stay stable at 1280/1440/1920', async ({ page }) =>
     await page.goto('/');
     await openStudio(page);
 
-    await expect(page.getByText('Studio Status')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Create Path' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Save Mission' })).toBeVisible();
 

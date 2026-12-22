@@ -98,9 +98,11 @@ tau_body(i) += -rw_torques(i),  i = 0..min(2, rw_torques.size-1)
 Rigid-body angular dynamics:
 
 ```text
-I w_dot + w x (I w) = tau_body
-w_dot = I^{-1}(tau_body - w x (I w))
+I w_dot + w x (I w + h_rw) = tau_body
+w_dot = I^{-1}(tau_body - w x (I w + h_rw))
 ```
+
+where `h_rw,i = I_rw,i * wr,i` is the wheel momentum about body axis `i`,
 
 with diagonal inertia from config.
 
@@ -119,9 +121,9 @@ Implementation details:
 
 ## 4. Gravity Models
 
-`SimulationEngine` supports two gravity modes:
+`SimulationEngine` supports two gravity modes. Both use the rotating LVLH frame (`x` radial, `y` along-track, `z` cross-track) that the MPC predicts in, so CW is the linearization of the two-body mode. The target is on a circular orbit.
 
-## 4.1 Two-body differential gravity (`use_nonlinear = true`)
+## 4.1 Two-body relative motion (`use_nonlinear = true`)
 
 Absolute gravity:
 
@@ -129,18 +131,13 @@ Absolute gravity:
 a(r) = -mu * r / |r|^3
 ```
 
-Relative acceleration:
+Relative acceleration, with the target fixed at `r_target = [R, 0, 0]`:
 
 ```text
-a_rel = a(target + r_rel) - a(target)
-```
-
-Target orbit is propagated as circular:
-
-```text
-phase_{k+1} = phase_k + n*dt
-r_target = [R cos(phase), R sin(phase), 0]
-v_target = [-nR sin(phase), nR cos(phase), 0]
+a_diff = a(r_target + r_rel) - a(r_target)
+ax = a_diff,x + 2 n vy + n^2 x
+ay = a_diff,y - 2 n vx + n^2 y
+az = a_diff,z
 ```
 
 ## 4.2 CW/Hill (`use_nonlinear = false`)
@@ -153,10 +150,11 @@ az = -n^2 z
 
 ## 4.3 Default runtime setting
 
-Via `cpp._cpp_sim.SimulationEngine` binding defaults and `CppSatelliteSimulator` constructor usage, runtime currently defaults to:
+`CppSatelliteSimulator` passes `physics.use_two_body_gravity`, `mu`, the target radius, and the mean motion to the engine:
 
-- `use_nonlinear = true` (two-body mode),
-- Earth-like defaults for `mu` and target radius unless explicitly overridden at C++ constructor call.
+- `use_two_body_gravity` defaults to `true` (two-body mode),
+- missions loaded through `runtime_loader.py` set it to `false` (CW mode),
+- the orbit comes from `OrbitalConfig`, which the MPC also uses.
 
 ## 5. Numerical Integration
 
@@ -205,10 +203,33 @@ output = 1                                                (otherwise)
 
 ## 6.2 Continuous mode (`thruster_type == "CON"`)
 
-Current implementation behavior:
+With realistic physics (the default), each command takes effect `VALVE_DELAY` after it is sent, and the output then moves toward it by at most `dt_sim / THRUST_RAMPUP_TIME` per step. Without it, the output equals the command.
 
-- `thruster_actual_output = commanded_target` (direct pass-through),
-- even when realistic physics is enabled (no separate valve delay/ramp shaping branch is applied).
+## 6.3 Realistic effects and their defaults
+
+`physics.use_realistic_physics` (default `true`) turns on everything in this table. `physics.random_disturbances_enabled` can turn off the disturbance alone.
+
+| Effect | Default | Model |
+|---|---|---|
+| Position / velocity noise | 2 mm / 1 mm/s std | Independent per control step, on the state the MPC sees |
+| Attitude / rate noise | 0.05 deg / 0.01 deg/s std | Independent per control step, on the state the MPC sees |
+| Thruster delay / ramp-up | 40 ms / 10 ms | On actual thrust |
+| Thrust error | 2 % std | Per thruster, redrawn for each command |
+| Disturbance force / torque | 0.1 mN / 0.01 mN*m std | First-order Gauss-Markov, 60 s correlation time |
+
+The MPC model includes none of these directly. The values are engineering estimates, not measurements of specific hardware.
+
+### State estimator
+
+With realistic physics, `controller/shared/python/runtime/state_estimator.py` filters every measurement before the MPC sees it. It is an error-state Kalman filter over position, velocity, attitude and body rate:
+
+- It predicts with the nominal plant model and the commands already sent, including the known valve delay (plus half the ramp-up time).
+- It corrects the prediction with the noisy measurement, using the configured noise levels to set the gain.
+- Wheel speeds pass through, because no noise is modelled on them.
+
+The filter only smooths what the MPC receives. Mission progress, completion checks and logs still use the true state. Set `physics.use_state_estimator` to `false` to feed raw measurements to the MPC.
+
+`physics.random_seed` (default `0`) makes runs repeatable, so controllers can be compared on the same noise. Set it to `null` for new values each run. `scripts/configs/thesis_fairness_baseline.json` turns all of these effects off.
 
 ## 7. Stack Consistency
 
@@ -219,6 +240,7 @@ Current implementation behavior:
 
 ## 8. Important Implementation Limits
 
+- Attitude kinematics neglect the LVLH frame rate (about 0.065 deg/s in LEO), in both the plant and the MPC.
 - Plant state is fixed to 16 elements with 3 wheel-speed states.
 - Plant torque reaction currently uses first 3 RW torque channels directly in body XYZ (no arbitrary RW-axis projection in simulation engine).
 - MPC linearization/controller may model richer RW geometry, but simulation plant follows the implementation above.

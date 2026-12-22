@@ -16,7 +16,7 @@ public:
      * @param mean_motion Orbital mean motion [rad/s]
      * @param mu Gravitational parameter [m³/s²] (default: Earth)
      * @param target_radius Target orbital radius [m]
-     * @param use_nonlinear Use full two-body dynamics instead of CW
+     * @param use_nonlinear Use full two-body relative motion instead of CW (both in LVLH)
      */
     SimulationEngine(const SatelliteParams& params, double mean_motion,
                      double mu = 3.986004418e14, double target_radius = 6.778e6,
@@ -49,6 +49,14 @@ public:
     void step_batch(int steps, double dt, const std::vector<double>& thruster_cmds, const std::vector<double>& rw_torques);
 
     /**
+     * @brief Set an external disturbance, held constant until changed
+     *
+     * @param force_lvlh Force in the LVLH frame [N]
+     * @param torque_body Torque in the body frame [N.m]
+     */
+    void set_disturbance(const Eigen::Vector3d& force_lvlh, const Eigen::Vector3d& torque_body);
+
+    /**
      * @brief Get the current state
      *
      * @return Eigen::VectorXd State vector (16 elements)
@@ -67,10 +75,14 @@ private:
     CWDynamics cw_dynamics_;
     TwoBodyDynamics two_body_dynamics_;
     bool use_nonlinear_;
+    Eigen::Vector3d disturbance_force_ = Eigen::Vector3d::Zero();   // LVLH [N]
+    Eigen::Vector3d disturbance_torque_ = Eigen::Vector3d::Zero();  // body [N.m]
 
     // State vector: [x, y, z, qw, qx, qy, qz, vx, vy, vz, wx, wy, wz, wrx, wry, wrz] (16)
     // Note: Quaternions are stored [w, x, y, z] to match customized layout
     Eigen::VectorXd state_;
+
+    double rw_inertia_or_fallback(int i) const;
 
     // Dynamics
     Eigen::VectorXd compute_state_derivative(const Eigen::VectorXd& x, const Eigen::Vector3d& total_force, const Eigen::Vector3d& total_torque, const Eigen::Vector3d& total_rw_torque);

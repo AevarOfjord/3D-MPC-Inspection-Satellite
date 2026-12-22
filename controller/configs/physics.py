@@ -61,6 +61,7 @@ class PhysicsConfig:
         enable_random_disturbances: Enable random environmental disturbances
         disturbance_force_std: Random disturbance force std dev in Newtons
         disturbance_torque_std: Random disturbance torque std dev in N*m
+        random_seed: Seed for noise and disturbances (None: new values each run)
     """
 
     # Core physical properties
@@ -94,6 +95,7 @@ class PhysicsConfig:
     enable_random_disturbances: bool = True
     disturbance_force_std: float = 0.4
     disturbance_torque_std: float = 0.1
+    random_seed: int | None = 0
 
 
 # DEFAULT PHYSICAL PARAMETERS
@@ -170,17 +172,20 @@ def get_physics_params() -> PhysicsConfig:
         thruster_positions=THRUSTER_POSITIONS.copy(),
         thruster_directions={k: v.copy() for k, v in THRUSTER_DIRECTIONS.items()},
         thruster_forces=THRUSTER_FORCES.copy(),
-        use_realistic_physics=False,
+        use_realistic_physics=True,
         linear_damping_coeff=0.0,
         rotational_damping_coeff=0.0,
-        position_noise_std=0.0,
-        velocity_noise_std=0.0,
-        angle_noise_std=np.deg2rad(0.0),
-        angular_velocity_noise_std=np.deg2rad(0.0),
-        thruster_valve_delay=0.0,
-        thruster_rampup_time=0.0,
-        thruster_force_noise_std=0.0,
-        enable_random_disturbances=False,
-        disturbance_force_std=0.0,
-        disturbance_torque_std=0.0,
+        # Errors of a filtered navigation estimate at close range.
+        position_noise_std=0.002,
+        velocity_noise_std=0.001,
+        angle_noise_std=np.deg2rad(0.05),
+        angular_velocity_noise_std=np.deg2rad(0.01),
+        thruster_valve_delay=0.04,
+        thruster_rampup_time=0.01,
+        thruster_force_noise_std=0.02,
+        # Upper end of drag and solar pressure on a 0.3 m satellite in LEO.
+        enable_random_disturbances=True,
+        disturbance_force_std=1e-4,
+        disturbance_torque_std=1e-5,
+        random_seed=0,
     )

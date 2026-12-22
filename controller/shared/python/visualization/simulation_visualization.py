@@ -40,10 +40,12 @@ import numpy as np
 from matplotlib.animation import writers
 
 from controller.configs.physics import THRUSTER_COUNT
+from controller.shared.python.runtime.path_completion import get_path_completion_status
 from controller.shared.python.simulation.artifact_paths import (
     artifact_path,
     resolve_existing_artifact_path,
 )
+from controller.shared.python.utils.orientation_utils import quat_angle_error
 
 # Conditional import for visualization generator
 try:
@@ -265,25 +267,12 @@ class SimulationVisualizationManager:
         # Update title with current metrics
         current_state = self.get_current_state()
 
-        # Extract Yaw
-        q_c = current_state[3:7]
-        curr_yaw = np.arctan2(
-            2 * (q_c[0] * q_c[3] + q_c[1] * q_c[2]), 1 - 2 * (q_c[2] ** 2 + q_c[3] ** 2)
-        )
-
         if self.reference_state is not None:
             pos_error = float(
                 np.linalg.norm(current_state[:3] - self.reference_state[:3])
             )
 
-            # Recalculate reference angle for error
-            q_t = self.reference_state[3:7]
-            targ_yaw = np.arctan2(
-                2 * (q_t[0] * q_t[3] + q_t[1] * q_t[2]),
-                1 - 2 * (q_t[2] ** 2 + q_t[3] ** 2),
-            )
-
-            ang_error = abs(self.angle_difference(targ_yaw, curr_yaw))
+            ang_error = quat_angle_error(self.reference_state[3:7], current_state[3:7])
         else:
             pos_error = 0.0
             ang_error = 0.0
@@ -1450,34 +1439,26 @@ class SimulationVisualizationManager:
         finally:
             plt.close(fig)
 
+    def _final_errors(self) -> tuple[float, float]:
+        """Return the 3D distance to the path end [m] and full attitude error [rad]."""
+        final_state = self.get_current_state()
+        pos_error = float(get_path_completion_status(self.controller)["endpoint_error"])
+        if self.reference_state is None:
+            return (pos_error if np.isfinite(pos_error) else 0.0), 0.0
+        if not np.isfinite(pos_error):
+            # No path: compare with the reference point instead.
+            pos_error = float(
+                np.linalg.norm(final_state[:3] - self.reference_state[:3])
+            )
+        return pos_error, quat_angle_error(self.reference_state[3:7], final_state[3:7])
+
     def print_performance_summary(self):
         """Print comprehensive simulation performance summary for Linearized MPC."""
         if not self.state_history:
             return
 
         # Print brief success message
-        final_state = self.get_current_state()
-        if self.reference_state is not None:
-            pos_error_final = float(
-                np.linalg.norm(final_state[:2] - self.reference_state[:2])
-            )
-
-            q_c = final_state[3:7]
-            curr_yaw = np.arctan2(
-                2 * (q_c[0] * q_c[3] + q_c[1] * q_c[2]),
-                1 - 2 * (q_c[2] ** 2 + q_c[3] ** 2),
-            )
-
-            q_t = self.reference_state[3:7]
-            targ_yaw = np.arctan2(
-                2 * (q_t[0] * q_t[3] + q_t[1] * q_t[2]),
-                1 - 2 * (q_t[2] ** 2 + q_t[3] ** 2),
-            )
-
-            ang_error_final = abs(self.angle_difference(targ_yaw, curr_yaw))
-        else:
-            pos_error_final = 0.0
-            ang_error_final = 0.0
+        pos_error_final, ang_error_final = self._final_errors()
         success = self.check_path_complete()
 
         print(f"\n{'=' * 60}")

@@ -94,6 +94,7 @@ export function CameraManager({ mode, origin = [0, 0, 0] }: CameraManagerProps) 
        camera.lookAt(0, 0, 0);
        camera.up.copy(TOP_VIEW_SCREEN_UP); // Keep screen-up along +Y for top-down view.
        if (controls) {
+           // eslint-disable-next-line react-hooks/immutability -- three.js controls are configured by mutation
            (controls as any).enabled = true;
            (controls as any).target.set(0, 0, 0);
            (controls as any).update();

@@ -54,7 +54,6 @@ private:
  *
  * Computes gravitational acceleration using Newton's law: a = -μ/|r|³ × r
  * Provides higher fidelity than linearized CW equations for:
- * - Eccentric orbits
  * - Large relative distances
  * - Long propagation times
  */
@@ -89,28 +88,24 @@ public:
     ) const;
 
     /**
-     * @brief Propagate target position on circular orbit
+     * @brief Full nonlinear relative acceleration in the rotating LVLH frame
      *
-     * @param dt Time step [s]
+     * Same frame as CWDynamics (x radial, y along-track, z cross-track), so CW
+     * is its linearization. Assumes the target is on a circular orbit.
+     *
+     * @param rel_position LVLH position relative to the target [m]
+     * @param rel_velocity LVLH velocity relative to the target [m/s]
+     * @return Eigen::Vector3d LVLH acceleration [m/s²]
      */
-    void propagate_target(double dt);
-
-    /**
-     * @brief Get current target position
-     */
-    Eigen::Vector3d get_target_position() const { return target_pos_; }
-
-    /**
-     * @brief Get current target velocity
-     */
+    Eigen::Vector3d compute_lvlh_acceleration(
+        const Eigen::Vector3d& rel_position,
+        const Eigen::Vector3d& rel_velocity
+    ) const;
 
 private:
     double mu_;           // Gravitational parameter
     double target_radius_;// Target orbital radius
     double mean_motion_;  // n = sqrt(mu/r³)
-    double orbit_phase_;  // Current orbital phase angle
-    Eigen::Vector3d target_pos_;  // Target absolute position
-    Eigen::Vector3d target_vel_;  // Target absolute velocity
 };
 
 } // namespace satellite_control

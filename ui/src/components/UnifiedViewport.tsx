@@ -11,6 +11,7 @@ import { useTelemetryStore } from '../store/telemetryStore';
 import type { useMissionBuilder } from '../hooks/useMissionBuilder';
 import { ORBIT_SCALE, EARTH_RADIUS_M, orbitSnapshot } from '../data/orbitSnapshot';
 import { HudPanel } from './HudComponents';
+import { ModelBoundary } from './ModelBoundary';
 import { LiveObstaclesRender } from './viewport/LiveObstacles';
 import { ObjWithMtl } from './viewport/ObjModelLoader';
 import { resolvePreviewModel } from './viewport/modelPreviewUtils';
@@ -203,9 +204,9 @@ export function UnifiedViewport({
                 <OrbitRingsLayer />
                 <OrbitObjectsLayer />
                 <LiveObstaclesRender />
-                <Suspense fallback={null}>
+                <ModelBoundary>
                   <SatelliteModel />
-                </Suspense>
+                </ModelBoundary>
             </group>
             {/* Trajectory and PlannedPath rendered with floating origin subtraction to prevent jitter */}
             <Suspense fallback={null}>

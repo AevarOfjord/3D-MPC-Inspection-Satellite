@@ -79,7 +79,7 @@ FAIRNESS_ARGS ?=
 FAIRNESS_MISSION ?=
 FAIRNESS_BASELINE_CONFIG ?= scripts/configs/thesis_fairness_baseline.json
 FAIRNESS_DURATION ?=
-CPP_IMPORT_CHECK_CMD := $(SKBUILD_RUNTIME_ENV) PYTHONPATH="$(CURDIR)$${PYTHONPATH:+:$$PYTHONPATH}" $(VENV_PY) -c "from controller.shared.python.cpp import _cpp_mpc, _cpp_mpc_nonlinear, _cpp_mpc_linear, _cpp_sim, _cpp_physics"
+CPP_IMPORT_CHECK_CMD := $(SKBUILD_RUNTIME_ENV) PYTHONPATH="$(CURDIR)$${PYTHONPATH:+:$$PYTHONPATH}" $(VENV_PY) -c "from controller.shared.python.cpp import _cpp_mpc, _cpp_mpc_runtime, _cpp_sim, _cpp_physics"
 LINT_BACKEND_CMD := $(SKBUILD_RUNTIME_ENV) PYTHONPATH="$(CURDIR)$${PYTHONPATH:+:$$PYTHONPATH}" $(VENV_PY) -m ruff check controller tests
 TEST_COV_CMD := $(SKBUILD_RUNTIME_ENV) PYTHONPATH="$(CURDIR)$${PYTHONPATH:+:$$PYTHONPATH}" $(VENV_PY) -m pytest -q --tb=short --cov=controller --cov-report=term-missing --cov-fail-under=30
 
@@ -222,8 +222,9 @@ frontend: $(UI_DEPS_STAMP)
 
 # Keep `data/assets/model_files` as the canonical source and mirror into built UI assets.
 sync-ui-model-assets:
+	@rm -rf "$(UI_DIST_MODEL_DIR)"
 	@mkdir -p "$(UI_DIST_MODEL_DIR)"
-	@rsync -a --delete "$(ASSET_MODEL_DIR)/" "$(UI_DIST_MODEL_DIR)/"
+	@cp -R "$(ASSET_MODEL_DIR)/." "$(UI_DIST_MODEL_DIR)/"
 
 # Build production UI assets consumed by backend-prod/run-app.
 ui-build: $(UI_DEPS_STAMP)
@@ -236,7 +237,7 @@ run-app: stop backend-prod
 # Create a distributable app bundle with prebuilt UI and current runtime env.
 package-app: ui-build
 	@$(MAKE) venv
-	@if ! $(VENV_PY) -c "import cli, fastapi, uvicorn" >/dev/null 2>&1; then \
+	@if ! $(VENV_PY) -c "import controller.cli, fastapi, uvicorn" >/dev/null 2>&1; then \
 		echo "Runtime deps missing in $(VENV_DIR); running 'make install' first..."; \
 		$(MAKE) install || exit $$?; \
 	fi
@@ -260,6 +261,7 @@ package-app: ui-build
 		--exclude 'ui/npm_cache/' \
 		--exclude 'ui/public/model_files/' \
 		--exclude 'ui/dist/model_files/' \
+		--exclude 'ui/dist/models/' \
 		--exclude '/data/simulation_data/' \
 		--exclude '/Data/Simulation/' \
 		./ "$(APP_BUNDLE_DIR)/"
@@ -302,7 +304,7 @@ package-clean:
 # Build OS-native PyInstaller bundle and archive.
 package-pyinstaller: ui-build
 	@$(MAKE) venv
-	@if ! $(VENV_PY) -c "import cli, fastapi, uvicorn" >/dev/null 2>&1; then \
+	@if ! $(VENV_PY) -c "import controller.cli, fastapi, uvicorn" >/dev/null 2>&1; then \
 		echo "Runtime deps missing in $(VENV_DIR); running 'make install' first..."; \
 		$(MAKE) install || exit $$?; \
 	fi
@@ -558,7 +560,7 @@ install: venv check-cmake
 	CMAKE_GENERATOR="$(CMAKE_GENERATOR)" CMAKE_MAKE_PROGRAM="$(CMAKE_MAKE_PROGRAM)" \
 	SKBUILD_CMAKE_EXECUTABLE="$(SYSTEM_CMAKE)" CMAKE_EXECUTABLE="$(SYSTEM_CMAKE)" \
 		$(VENV_PY) -m pip install --no-build-isolation -e ".[dev]"
-	@$(VENV_PY) -c "from controller.shared.python.cpp import _cpp_mpc, _cpp_mpc_nonlinear, _cpp_mpc_linear, _cpp_sim, _cpp_physics; print('C++ modules loaded OK')"
+	@$(VENV_PY) -c "from controller.shared.python.cpp import _cpp_mpc, _cpp_mpc_runtime, _cpp_sim, _cpp_physics; print('C++ modules loaded OK')"
 
 # ============================================================================
 # Quality targets
@@ -587,7 +589,7 @@ docs-build:
 		echo "Missing docs dependencies. Install with: $(VENV_PY) -m pip install -e \".[docs]\""; \
 		exit 1; \
 	fi
-	$(SKBUILD_RUNTIME_ENV) PYTHONPATH="$(CURDIR)$${PYTHONPATH:+:$$PYTHONPATH}" $(VENV_ACTIVATE) && mkdocs build --strict
+	$(SKBUILD_RUNTIME_ENV) PYTHONPATH="$(CURDIR)$${PYTHONPATH:+:$$PYTHONPATH}" $(VENV_PY) -m mkdocs build --strict
 
 # Run full V4 beta release verification and packaging.
 release-v4-beta: lint test-cov test-ui test-ui-e2e docs-build package-app package-pyinstaller

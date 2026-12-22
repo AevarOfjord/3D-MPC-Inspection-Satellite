@@ -6,6 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Response
 
+from controller.configs.paths import PROJECT_ROOT, SCRIPTS_DIR
 from controller.configs.simulation_config import SimulationConfig
 from controller.shared.python.dashboard.mission_service import (
     LEGACY_DEPRECATION_HEADERS,
@@ -175,13 +176,13 @@ async def run_mission(request: RunMissionRequest, response: Response):
         process = subprocess.Popen(
             [
                 sys.executable,
-                "-m",
-                "cli",
+                str(SCRIPTS_DIR / "run_simulation.py"),
+                "run",
                 "--mission",
                 str(mission_file.absolute()),
                 "--no-anim",
             ],
-            cwd=Path.cwd(),
+            cwd=str(PROJECT_ROOT),
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             start_new_session=True,

@@ -140,5 +140,5 @@ Likely weakest when:
 
 - [`../controller/linear/python/controller.py`](../controller/linear/python/controller.py)
 - [`../controller/shared/python/control_common/mpc_controller.py`](../controller/shared/python/control_common/mpc_controller.py)
-- [`../controller/linear/cpp/linear_sqp_controller.cpp`](../controller/linear/cpp/linear_sqp_controller.cpp)
+- [`../controller/hybrid/cpp/sqp_controller.cpp`](../controller/hybrid/cpp/sqp_controller.cpp)
 - [`../controller/shared/python/control_common/codegen/satellite_dynamics.py`](../controller/shared/python/control_common/codegen/satellite_dynamics.py)

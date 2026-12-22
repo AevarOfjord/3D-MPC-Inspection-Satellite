@@ -1,10 +1,10 @@
-import { Suspense, useMemo, useRef } from 'react';
+import { useMemo, useRef } from 'react';
 import type { ThreeEvent } from '@react-three/fiber';
-import { useGLTF } from '@react-three/drei';
 import { Line } from '@react-three/drei';
 import * as THREE from 'three';
 import { orbitSnapshot, ORBIT_SCALE, EARTH_RADIUS_M } from '../data/orbitSnapshot';
-import { API_BASE_URL } from '../config/endpoints';
+import { ModelBoundary } from './ModelBoundary';
+import { EarthModelLayer } from './viewport/EarthModelLayer';
 import { StarlinkModel } from './StarlinkModel';
 import { ISSModel } from './ISSModel';
 
@@ -62,16 +62,6 @@ export function OrbitSnapshotLayer({
 }) {
   const dragStartRef = useRef<{ x: number, y: number } | null>(null);
   const earthRadius = EARTH_RADIUS_M * ORBIT_SCALE;
-  const earthModelUrl = `${API_BASE_URL}/api/models/serve?path=${encodeURIComponent('assets/model_files/Earth/Earth.glb')}`;
-  const earthGltf = useGLTF(earthModelUrl);
-  const earthScale = useMemo(() => {
-    const box = new THREE.Box3().setFromObject(earthGltf.scene);
-    const size = new THREE.Vector3();
-    box.getSize(size);
-    const maxDim = Math.max(size.x, size.y, size.z);
-    if (!Number.isFinite(maxDim) || maxDim <= 0) return 1;
-    return (earthRadius * 2) / maxDim;
-  }, [earthGltf, earthRadius]);
   const orbitObjects = useMemo(
     () =>
       orbitSnapshot.objects.map((obj) => ({
@@ -97,57 +87,57 @@ export function OrbitSnapshotLayer({
 
   return (
     <group>
-      <Suspense fallback={null}>
-        <primitive object={earthGltf.scene} scale={[earthScale, earthScale, earthScale]} />
-      </Suspense>
+      <ModelBoundary>
+        <EarthModelLayer earthRadius={earthRadius} />
+      </ModelBoundary>
       <mesh>
         <sphereGeometry args={[earthRadius * 1.02, 32, 32]} />
         <meshStandardMaterial color="#4cc9f0" transparent opacity={0.1} />
       </mesh>
 
-      <Suspense fallback={null}>
-        {orbitObjects.map((obj) => {
-          const pos = new THREE.Vector3(obj.position[0], obj.position[1], obj.position[2]);
-          let normal = new THREE.Vector3().crossVectors(pos, new THREE.Vector3(0, 1, 0));
-          if (normal.lengthSq() < 1e-6) {
-            normal = new THREE.Vector3().crossVectors(pos, new THREE.Vector3(1, 0, 0));
-          }
-          // Pass 'pos' as startPos to align vertex exactly with object
-          const points = buildOrbitPoints(obj.orbitRadius, normal, pos, 2048);
-          return (
-            <Line
-              key={`${obj.id}-orbit`}
-              points={points}
-              color={obj.type === 'iss' ? '#38bdf8' : '#a78bfa'}
-              lineWidth={1.5}
-              transparent
-              opacity={0.6}
-            />
-          );
-        })}
-        {orbitObjects.map((obj) => {
-          const handlePointerDown = (event: ThreeEvent<PointerEvent>) => {
-            event.stopPropagation();
-            dragStartRef.current = { x: event.clientX, y: event.clientY };
-          };
+      {orbitObjects.map((obj) => {
+        const pos = new THREE.Vector3(obj.position[0], obj.position[1], obj.position[2]);
+        let normal = new THREE.Vector3().crossVectors(pos, new THREE.Vector3(0, 1, 0));
+        if (normal.lengthSq() < 1e-6) {
+          normal = new THREE.Vector3().crossVectors(pos, new THREE.Vector3(1, 0, 0));
+        }
+        // Pass 'pos' as startPos to align vertex exactly with object
+        const points = buildOrbitPoints(obj.orbitRadius, normal, pos, 2048);
+        return (
+          <Line
+            key={`${obj.id}-orbit`}
+            points={points}
+            color={obj.type === 'iss' ? '#38bdf8' : '#a78bfa'}
+            lineWidth={1.5}
+            transparent
+            opacity={0.6}
+          />
+        );
+      })}
+      {orbitObjects.map((obj) => {
+        const handlePointerDown = (event: ThreeEvent<PointerEvent>) => {
+          event.stopPropagation();
+          dragStartRef.current = { x: event.clientX, y: event.clientY };
+        };
 
-          const handleClick = (event: ThreeEvent<PointerEvent>) => {
-             event.stopPropagation();
-             if (dragStartRef.current) {
-                const dx = event.clientX - dragStartRef.current.x;
-                const dy = event.clientY - dragStartRef.current.y;
-                // Threshold: if moved > 5 pixels, it's a drag, not a click.
-                if (Math.sqrt(dx * dx + dy * dy) > 5) return;
-             }
-             onSelectTarget?.(obj.id, obj.position_m, obj.position, obj.focusDistance);
-          };
+        const handleClick = (event: ThreeEvent<PointerEvent>) => {
+           event.stopPropagation();
+           if (dragStartRef.current) {
+              const dx = event.clientX - dragStartRef.current.x;
+              const dy = event.clientY - dragStartRef.current.y;
+              // Threshold: if moved > 5 pixels, it's a drag, not a click.
+              if (Math.sqrt(dx * dx + dy * dy) > 5) return;
+           }
+           onSelectTarget?.(obj.id, obj.position_m, obj.position, obj.focusDistance);
+        };
 
-          return (
-            <group
-              key={obj.id}
-              onPointerDown={handlePointerDown}
-              onClick={handleClick}
-            >
+        return (
+          <group
+            key={obj.id}
+            onPointerDown={handlePointerDown}
+            onClick={handleClick}
+          >
+            <ModelBoundary>
               {obj.type === 'iss' ? (
                 <ISSModel
                   position={obj.position}
@@ -164,11 +154,11 @@ export function OrbitSnapshotLayer({
                   pivot={obj.pivot}
                 />
               )}
-              {/* Selection handled via highlight in model materials; no overlay markers */}
-            </group>
-          );
-        })}
-      </Suspense>
+            </ModelBoundary>
+            {/* Selection handled via highlight in model materials; no overlay markers */}
+          </group>
+        );
+      })}
     </group>
   );
 }

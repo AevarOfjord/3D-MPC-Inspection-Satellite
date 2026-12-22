@@ -22,6 +22,7 @@ except Exception as exc:  # pragma: no cover - import-time runtime mismatch deta
     SimulationEngine = None  # type: ignore
     SatelliteParams = None  # type: ignore
 
+from controller.shared.python.physics.disturbance import RandomDisturbance
 from controller.shared.python.physics.orbital_config import OrbitalConfig
 from controller.shared.python.utils.orientation_utils import (
     euler_xyz_to_quat_wxyz,
@@ -51,6 +52,90 @@ def _raise_cpp_sim_binding_import_error() -> None:
     raise ImportError(message) from original
 
 
+def create_satellite_params(cfg: AppConfig):
+    """Create C++ SatelliteParams from AppConfig."""
+    params = SatelliteParams()
+    params.dt = cfg.simulation.dt
+    params.mass = cfg.physics.total_mass
+    # Inertia from controller.configs.is scalar float (isotropic assumption for now or principal axis)
+    # C++ expects Vector3d.
+    I_scalar = float(cfg.physics.moment_of_inertia)
+    params.inertia = np.array([I_scalar, I_scalar, I_scalar], dtype=np.float64)
+
+    # Thrusters
+    t_pos_dict = cfg.physics.thruster_positions
+    t_dir_dict = cfg.physics.thruster_directions
+
+    # Sort by ID "1", "2", ...
+    sorted_ids = sorted(t_pos_dict.keys(), key=lambda k: int(k))
+    params.num_thrusters = len(sorted_ids)
+
+    pos_list = []
+    dir_list = []
+    force_list = []
+
+    for tid in sorted_ids:
+        pos_list.append(np.array(t_pos_dict[tid]))
+        dir_list.append(np.array(t_dir_dict[tid]))
+        force_list.append(float(cfg.physics.thruster_forces[tid]))
+
+    params.thruster_positions = pos_list
+    params.thruster_directions = dir_list
+    params.thruster_forces = force_list
+
+    # Reaction Wheels.
+    rws = list(cfg.physics.reaction_wheels)
+    params.num_rw = len(rws)
+    params.rw_torque_limits = [float(rw.max_torque) for rw in rws]
+    params.rw_inertia = [float(rw.inertia) for rw in rws]
+    if hasattr(params, "rw_speed_limits"):
+        params.rw_speed_limits = [float(rw.max_speed) for rw in rws]
+
+    params.com_offset = np.array(cfg.physics.com_offset)
+
+    # Orbital parameters, shared with the MPC prediction model
+    try:
+        orbital_cfg = getattr(cfg.physics, "orbital", None)
+        if orbital_cfg is not None:
+            if hasattr(params, "orbital_mu"):
+                params.orbital_mu = float(
+                    getattr(orbital_cfg, "mu", OrbitalConfig().mu)
+                )
+            if hasattr(params, "orbital_radius"):
+                params.orbital_radius = float(
+                    getattr(
+                        orbital_cfg,
+                        "orbital_radius",
+                        OrbitalConfig().orbital_radius,
+                    )
+                )
+            if hasattr(params, "orbital_mean_motion"):
+                params.orbital_mean_motion = float(
+                    getattr(orbital_cfg, "mean_motion", OrbitalConfig().mean_motion)
+                )
+        else:
+            orbital_default = OrbitalConfig()
+            if hasattr(params, "orbital_mu"):
+                params.orbital_mu = float(orbital_default.mu)
+            if hasattr(params, "orbital_radius"):
+                params.orbital_radius = float(orbital_default.orbital_radius)
+            if hasattr(params, "orbital_mean_motion"):
+                params.orbital_mean_motion = float(orbital_default.mean_motion)
+    except Exception:
+        logger.warning(
+            "Failed to load orbital config, using Earth LEO defaults", exc_info=True
+        )
+        if hasattr(params, "orbital_mu"):
+            params.orbital_mu = 3.986004418e14
+        if hasattr(params, "orbital_radius"):
+            params.orbital_radius = OrbitalConfig().orbital_radius
+        if hasattr(params, "orbital_mean_motion"):
+            params.orbital_mean_motion = OrbitalConfig().mean_motion
+    if hasattr(params, "use_two_body"):
+        params.use_two_body = getattr(cfg.physics, "use_two_body_gravity", True)
+    return params
+
+
 class CppSatelliteSimulator:
     """
     Python wrapper for the C++ Simulation Engine.
@@ -75,15 +160,25 @@ class CppSatelliteSimulator:
         self.simulation_time = 0.0
 
         # Parse params from config
-        self._cpp_params = self._create_satellite_params(app_config)
+        self._cpp_params = create_satellite_params(app_config)
 
-        try:
-            orbital_mean_motion = float(app_config.physics.orbital.mean_motion)
-        except AttributeError:
-            # Fallback to default LEO if not configured in AppConfig
-            orbital_mean_motion = OrbitalConfig().mean_motion
+        # Use the same orbit as the MPC, and honor the configured gravity model.
+        self.engine = SimulationEngine(
+            self._cpp_params,
+            self._cpp_params.orbital_mean_motion,
+            self._cpp_params.orbital_mu,
+            self._cpp_params.orbital_radius,
+            self._cpp_params.use_two_body,
+        )
 
-        self.engine = SimulationEngine(self._cpp_params, orbital_mean_motion)
+        physics = app_config.physics
+        self._disturbance: RandomDisturbance | None = None
+        if physics.use_realistic_physics and physics.random_disturbances_enabled:
+            self._disturbance = RandomDisturbance(
+                physics.disturbance_force_std,
+                physics.disturbance_torque_std,
+                physics.random_seed,
+            )
 
         # Local state cache (setters invalidate the cache).
 
@@ -133,89 +228,6 @@ class CppSatelliteSimulator:
         """
         # Direct numpy array indexing — no hasattr, no list growth guard
         self._current_thruster_cmds[thruster_id - 1] = level
-
-    def _create_satellite_params(self, cfg: AppConfig):
-        """Create C++ SatelliteParams from AppConfig."""
-        params = SatelliteParams()
-        params.dt = self.dt
-        params.mass = cfg.physics.total_mass
-        # Inertia from controller.configs.is scalar float (isotropic assumption for now or principal axis)
-        # C++ expects Vector3d.
-        I_scalar = float(cfg.physics.moment_of_inertia)
-        params.inertia = np.array([I_scalar, I_scalar, I_scalar], dtype=np.float64)
-
-        # Thrusters
-        t_pos_dict = cfg.physics.thruster_positions
-        t_dir_dict = cfg.physics.thruster_directions
-
-        # Sort by ID "1", "2", ...
-        sorted_ids = sorted(t_pos_dict.keys(), key=lambda k: int(k))
-        params.num_thrusters = len(sorted_ids)
-
-        pos_list = []
-        dir_list = []
-        force_list = []
-
-        for tid in sorted_ids:
-            pos_list.append(np.array(t_pos_dict[tid]))
-            dir_list.append(np.array(t_dir_dict[tid]))
-            force_list.append(float(cfg.physics.thruster_forces[tid]))
-
-        params.thruster_positions = pos_list
-        params.thruster_directions = dir_list
-        params.thruster_forces = force_list
-
-        # Reaction Wheels.
-        rws = list(cfg.physics.reaction_wheels)
-        params.num_rw = len(rws)
-        params.rw_torque_limits = [float(rw.max_torque) for rw in rws]
-        params.rw_inertia = [float(rw.inertia) for rw in rws]
-        if hasattr(params, "rw_speed_limits"):
-            params.rw_speed_limits = [float(rw.max_speed) for rw in rws]
-
-        params.com_offset = np.array(cfg.physics.com_offset)
-
-        # Orbital parameters for MPC consistency (not used by simulation engine)
-        try:
-            orbital_cfg = getattr(cfg.physics, "orbital", None)
-            if orbital_cfg is not None:
-                if hasattr(params, "orbital_mu"):
-                    params.orbital_mu = float(
-                        getattr(orbital_cfg, "mu", OrbitalConfig().mu)
-                    )
-                if hasattr(params, "orbital_radius"):
-                    params.orbital_radius = float(
-                        getattr(
-                            orbital_cfg,
-                            "orbital_radius",
-                            OrbitalConfig().orbital_radius,
-                        )
-                    )
-                if hasattr(params, "orbital_mean_motion"):
-                    params.orbital_mean_motion = float(
-                        getattr(orbital_cfg, "mean_motion", OrbitalConfig().mean_motion)
-                    )
-            else:
-                orbital_default = OrbitalConfig()
-                if hasattr(params, "orbital_mu"):
-                    params.orbital_mu = float(orbital_default.mu)
-                if hasattr(params, "orbital_radius"):
-                    params.orbital_radius = float(orbital_default.orbital_radius)
-                if hasattr(params, "orbital_mean_motion"):
-                    params.orbital_mean_motion = float(orbital_default.mean_motion)
-        except Exception:
-            logger.warning(
-                "Failed to load orbital config, using Earth LEO defaults", exc_info=True
-            )
-            if hasattr(params, "orbital_mu"):
-                params.orbital_mu = 3.986004418e14
-            if hasattr(params, "orbital_radius"):
-                params.orbital_radius = 6.778e6
-            if hasattr(params, "orbital_mean_motion"):
-                params.orbital_mean_motion = 0.0
-        if hasattr(params, "use_two_body"):
-            params.use_two_body = getattr(cfg.physics, "use_two_body_gravity", True)
-        return params
 
     @property
     def position(self) -> np.ndarray:
@@ -295,6 +307,13 @@ class CppSatelliteSimulator:
         """Set reaction wheel torques for the NEXT step."""
         self._current_rw_torques[:] = torque
 
+    def _apply_disturbance(self, dt: float) -> None:
+        """Hold the current disturbance over the coming dt, then advance it."""
+        if self._disturbance is None:
+            return
+        self.engine.set_disturbance(*self._disturbance.sample())
+        self._disturbance.advance(dt)
+
     def update_physics(self, dt: float):
         """
         Step the physics simulation.
@@ -302,6 +321,7 @@ class CppSatelliteSimulator:
         Args:
             dt: Time to step (RK4 handles arbitrary dt).
         """
+        self._apply_disturbance(dt)
         self.engine.step(dt, self._current_thruster_cmds, self._current_rw_torques)
         self.simulation_time += dt
         self._invalidate_state_cache()
@@ -317,6 +337,7 @@ class CppSatelliteSimulator:
         if steps <= 0:
             return
 
+        self._apply_disturbance(dt * steps)
         self.engine.step_batch(
             steps, dt, self._current_thruster_cmds, self._current_rw_torques
         )

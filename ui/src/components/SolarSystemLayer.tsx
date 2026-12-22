@@ -1,6 +1,7 @@
-import { Suspense, useMemo } from 'react';
+import { useMemo } from 'react';
 import { useGLTF, Line } from '@react-three/drei';
 import * as THREE from 'three';
+import { ModelBoundary } from './ModelBoundary';
 import { solarSystemBodies, SOLAR_SCALE, AU_M, getSolarBodyPosition } from '../data/solarSystemSnapshot';
 
 interface PlanetModelProps {
@@ -85,9 +86,9 @@ export function SolarSystemLayer() {
       {bodies.map((body) => {
         if (body.glb) {
           return (
-            <Suspense key={body.id} fallback={null}>
+            <ModelBoundary key={body.id}>
               <PlanetModel url={body.glb} radiusMeters={body.radius_m} position={body.position} />
-            </Suspense>
+            </ModelBoundary>
           );
         }
         if (body.type === 'sun') {

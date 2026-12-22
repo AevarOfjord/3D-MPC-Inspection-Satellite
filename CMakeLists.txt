@@ -64,7 +64,9 @@ endif()
 
 message(STATUS "Unified runtime capabilities: SAT_HAS_ACADOS=${SAT_HAS_ACADOS}, SAT_HAS_IPOPT=${SAT_HAS_IPOPT}, SAT_HAS_CASADI_CPP=${SAT_HAS_CASADI_CPP}")
 
-# --- MPC profile modules (RTI-SQP, CasADi + OSQP) ---
+# --- MPC modules (RTI-SQP, CasADi + OSQP) ---
+# The hybrid, nonlinear and linearized profiles share this one SQP core. They
+# differ only in the linearization strategy chosen in Python.
 function(add_mpc_profile_module name)
     add_library(${name} MODULE ${ARGN})
     target_link_libraries(${name} PRIVATE pybind11::headers Python3::Module Eigen3::Eigen osqpstatic)
@@ -81,20 +83,6 @@ add_mpc_profile_module(_cpp_mpc
     controller/hybrid/cpp/bindings.cpp
     controller/hybrid/cpp/sqp_controller.cpp
     controller/hybrid/cpp/sqp_types.cpp
-)
-
-add_mpc_profile_module(_cpp_mpc_nonlinear
-    controller/nonlinear/cpp/bindings.cpp
-    controller/nonlinear/cpp/sqp_controller.cpp
-    controller/nonlinear/cpp/nonlinear_sqp_controller.cpp
-    controller/nonlinear/cpp/nonlinear_sqp_types.cpp
-)
-
-add_mpc_profile_module(_cpp_mpc_linear
-    controller/linear/cpp/bindings.cpp
-    controller/linear/cpp/sqp_controller.cpp
-    controller/linear/cpp/linear_sqp_controller.cpp
-    controller/linear/cpp/linear_sqp_types.cpp
 )
 
 add_mpc_profile_module(_cpp_mpc_runtime

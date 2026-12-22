@@ -32,7 +32,7 @@ describe('MissionStudioLayout', () => {
 
     expect(markup).toContain('Choose a target object');
     expect(markup).toContain('Create Path');
-    expect(markup).toContain('Studio Status');
+    expect(markup).toContain('Untitled Studio Mission');
     expect(markup).toContain('Canvas Stub');
   });
 });

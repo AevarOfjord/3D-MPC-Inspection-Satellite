@@ -499,6 +499,7 @@ def _run_scenario(
     command = [
         python_executable,
         str(SIM_RUNNER),
+        "run",
         "--no-anim",
         "--duration",
         str(scenario.duration_s),
