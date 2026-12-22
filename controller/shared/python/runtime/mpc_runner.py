@@ -3,8 +3,9 @@ MPC Runner Module
 
 Encapsulates the high-level control loop logic:
 1. State measurement (with noise)
-2. MPC solver invocation
-3. Control action processing (handling limits, fallbacks)
+2. State estimation (Kalman filter)
+3. MPC solver invocation
+4. Control action processing (handling limits, fallbacks)
 """
 
 import logging
@@ -16,6 +17,7 @@ import numpy as np
 from controller.configs.physics import THRUSTER_COUNT
 from controller.shared.python.control_common.base import Controller
 from controller.shared.python.runtime.policy import ActuatorPolicy
+from controller.shared.python.runtime.state_estimator import StateEstimator
 
 if TYPE_CHECKING:
     from controller.configs.models import AppConfig
@@ -63,6 +65,16 @@ class MPCRunner:
         )
         if physics_cfg is not None:
             default_thruster_count = len(physics_cfg.thruster_positions)
+        self.state_estimator: StateEstimator | None = None
+        if (
+            self.state_validator is not None
+            and physics_cfg is not None
+            and physics_cfg.use_realistic_physics
+            and physics_cfg.use_state_estimator
+        ):
+            self.state_estimator = StateEstimator(
+                getattr(self.config, "app_config", self.config)
+            )
         self.thruster_count = getattr(self.mpc, "num_thrusters", default_thruster_count)
         self.rw_axes = getattr(self.mpc, "num_rw_axes", 0)
         self.previous_thrusters = np.zeros(self.thruster_count, dtype=np.float64)
@@ -128,6 +140,7 @@ class MPCRunner:
         self,
         true_state: np.ndarray,
         previous_thrusters: np.ndarray,
+        simulation_time: float = 0.0,
     ) -> tuple[np.ndarray, np.ndarray, dict[str, Any], float, float]:
         """
         Compute the next control action based on current state.
@@ -149,6 +162,10 @@ class MPCRunner:
             measured_state = self.state_validator.apply_sensor_noise(true_state)
         else:
             measured_state = true_state
+        if self.state_estimator is not None:
+            measured_state = self.state_estimator.update(
+                simulation_time, measured_state
+            )
 
         # 2. Run Controller
         start_compute_time = time.perf_counter()
@@ -252,6 +269,12 @@ class MPCRunner:
             # fallback though)
             thruster_action = np.zeros(self.thruster_count, dtype=np.float64)
             logger.error("Controller returned None! Defaulting to zero thrust.")
+
+        if self.state_estimator is not None:
+            limits = np.array(self.mpc.rw_torque_limits[: self.rw_axes], dtype=float)
+            self.state_estimator.record_command(
+                simulation_time, thruster_action, rw_torque * limits
+            )
 
         # Update internal state (share one copy for both)
         thruster_copy = thruster_action.copy()

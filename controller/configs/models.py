@@ -201,6 +201,10 @@ class SatellitePhysicalParams(BaseModel):
         ge=0,
         description="Seed for noise and disturbances. Null gives new values each run.",
     )
+    use_state_estimator: bool = Field(
+        True,
+        description="Filter noisy measurements with a Kalman filter before the MPC. Only used with realistic physics.",
+    )
 
     @field_validator("thruster_positions")
     @classmethod

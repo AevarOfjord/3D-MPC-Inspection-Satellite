@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 from controller.shared.python.runtime.control_loop import (
+    _advance_reference_to_path_end,
     _update_mode_state,
     update_mpc_control_step,
 )
@@ -454,3 +455,20 @@ def test_update_mode_state_forces_transit_free_pointing_near_terminal_settle():
     assert sim.pointing_status["pointing_context_source"] == "terminal_settle_override"
     assert sim.mpc_controller.scan_context_calls
     assert sim.mpc_controller.scan_context_calls[-1] == (None, None, "CW")
+
+
+class TestAdvanceReferenceToPathEnd:
+    @staticmethod
+    def _sim(s: float) -> SimpleNamespace:
+        controller = SimpleNamespace(s=s, path_speed_min=0.05)
+        controller.set_current_path_s = lambda value: setattr(controller, "s", value)
+        return SimpleNamespace(mpc_controller=controller, control_update_interval=0.05)
+
+    def test_reaches_the_endpoint_gradually_and_stops_there(self):
+        sim = self._sim(1.93)
+        _advance_reference_to_path_end(sim, path_len=2.0)
+        assert sim.mpc_controller.s == pytest.approx(1.9325)
+
+        for _ in range(100):
+            _advance_reference_to_path_end(sim, path_len=2.0)
+        assert sim.mpc_controller.s == 2.0

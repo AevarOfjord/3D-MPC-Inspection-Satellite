@@ -168,6 +168,23 @@ def _set_runtime_pointing_context(
     return context, x_error_deg, z_error_deg, visible_side, pointing_policy
 
 
+def _advance_reference_to_path_end(sim: Any, *, path_len: float) -> None:
+    """Move the path reference the last few centimetres to the path endpoint.
+
+    The solver stops advancing progress in SETTLE and HOLD, and SETTLE starts one
+    position tolerance before the end. Without this the satellite would settle
+    where the reference stopped instead of at the endpoint.
+    """
+    controller = sim.mpc_controller
+    current_s = float(getattr(controller, "s", 0.0) or 0.0)
+    set_current_path_s = getattr(controller, "set_current_path_s", None)
+    if current_s >= path_len or not callable(set_current_path_s):
+        return
+    speed = float(getattr(controller, "path_speed_min", 0.0) or 0.05)
+    dt = float(getattr(sim, "control_update_interval", 0.0) or 0.0)
+    set_current_path_s(min(path_len, current_s + speed * dt))
+
+
 def _update_mode_state(sim: Any, current_state: np.ndarray) -> None:
     """Refresh controller mode state from latest path/gate metrics."""
     mode_manager = getattr(sim, "mode_manager", None)
@@ -368,6 +385,8 @@ def _update_mode_state(sim: Any, current_state: np.ndarray) -> None:
         except Exception:
             pass
         sim.mode_state.current_mode = "HOLD"
+    elif at_path_end and sim.mode_state.current_mode in {"SETTLE", "HOLD"}:
+        _advance_reference_to_path_end(sim, path_len=path_len)
     sim.mode_profile = mode_manager.profile_for_mode(sim.mode_state.current_mode)
     mission_state = getattr(
         getattr(sim, "simulation_config", None), "mission_state", None
@@ -460,6 +479,7 @@ def update_mpc_control_step(sim: Any) -> None:
     ) = sim.mpc_runner.compute_control_action(
         true_state=current_state,
         previous_thrusters=sim.previous_thrusters,
+        simulation_time=float(sim.simulation_time),
     )
 
     mode_state = getattr(sim, "mode_state", None)
