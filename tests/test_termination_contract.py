@@ -233,3 +233,34 @@ def test_path_completion_uses_controller_progress_when_projection_lags():
     status = get_path_completion_status(sim)
     assert status["progress_ok"] is True
     assert status["terminal_gate_fail_reason"] == "position"
+
+
+def test_completion_requires_satellite_at_path_end_not_only_at_reference():
+    """Matching a reference that stopped short of the path end is not success."""
+    sim = _FakeCompletionSimulation(
+        validator=_FakeStateValidator(result=True),
+        path_len=2.0,
+        s_val=1.94,
+        endpoint_error=0.106,
+        position_tolerance=0.1,
+    )
+    status = get_path_completion_status(sim)
+    assert status["progress_ok"] is True
+    assert status["position_ok"] is False
+    assert status["position_hold_ok"] is False
+    assert status["terminal_gate_fail_reason"] == "position"
+    assert check_path_complete(sim) is False
+
+
+def test_hold_timer_resets_when_satellite_leaves_path_end():
+    sim = _FakeLoopSimulation(hold_s=10.0)
+    loop = SimulationLoop(sim)
+    sim._path_complete = True
+    sim.simulation_time = 1.0
+    assert loop._check_path_following_completion() is False
+    assert sim.trajectory_endpoint_reached_time == 1.0
+
+    sim.mpc_controller = _FakeMPCController(s_val=2.0, endpoint_error=0.106)
+    sim.simulation_time = 11.0
+    assert loop._check_path_following_completion() is False
+    assert sim.trajectory_endpoint_reached_time is None
