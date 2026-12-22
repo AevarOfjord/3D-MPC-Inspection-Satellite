@@ -749,7 +749,7 @@ def _controller_artifact_paths(output_dir: Path) -> dict[str, Path]:
 
 def _batch_profile_index(summary: dict[str, Any], batch_root: Path) -> dict[str, Any]:
     artifact_paths = {
-        key: os.path.relpath(value, batch_root)
+        key: Path(os.path.relpath(value, batch_root)).as_posix()
         for key, value in (summary.get("artifact_paths") or {}).items()
         if key not in {"controller_dir", "data_dir", "plots_dir"}
     }
@@ -1127,8 +1127,12 @@ def run_mpc_sweep(
         if base_config_path is not None
         else "",
         "artifact_roots": {
-            "controllers": os.path.relpath(controllers_root, batch_root),
-            "comparisons": os.path.relpath(comparisons_root, batch_root),
+            "controllers": Path(
+                os.path.relpath(controllers_root, batch_root)
+            ).as_posix(),
+            "comparisons": Path(
+                os.path.relpath(comparisons_root, batch_root)
+            ).as_posix(),
         },
         "profiles": [
             _batch_profile_index(summary, batch_root) for summary in summaries
