@@ -579,6 +579,8 @@ class SimulationInitializer:
             thrust_rampup_time=self.simulation.THRUST_RAMPUP_TIME,
             use_realistic_physics=app_config.physics.use_realistic_physics,
             thruster_type=app_config.mpc.thruster_type,
+            thrust_noise_std=app_config.physics.thrust_force_noise_percent / 100.0,
+            seed=app_config.physics.random_seed,
         )
 
     def _initialize_tracking_variables(self) -> None:
@@ -982,6 +984,12 @@ class SimulationInitializer:
             )
             angle_noise_deg = np.degrees(angle_noise_std)
             logger.info(f"WARNING: - Angle noise: {angle_noise_deg:.2f}° std")
+            if app_config.physics.random_disturbances_enabled:
+                logger.info(
+                    f"WARNING: - Disturbance: "
+                    f"{app_config.physics.disturbance_force_std * 1000:.3f} mN, "
+                    f"{app_config.physics.disturbance_torque_std * 1000:.4f} mN*m std"
+                )
         else:
             logger.info("INFO: Idealized physics (no delays, noise, or damping)")
 

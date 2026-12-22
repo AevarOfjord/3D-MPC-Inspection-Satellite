@@ -49,6 +49,14 @@ public:
     void step_batch(int steps, double dt, const std::vector<double>& thruster_cmds, const std::vector<double>& rw_torques);
 
     /**
+     * @brief Set an external disturbance, held constant until changed
+     *
+     * @param force_lvlh Force in the LVLH frame [N]
+     * @param torque_body Torque in the body frame [N.m]
+     */
+    void set_disturbance(const Eigen::Vector3d& force_lvlh, const Eigen::Vector3d& torque_body);
+
+    /**
      * @brief Get the current state
      *
      * @return Eigen::VectorXd State vector (16 elements)
@@ -67,6 +75,8 @@ private:
     CWDynamics cw_dynamics_;
     TwoBodyDynamics two_body_dynamics_;
     bool use_nonlinear_;
+    Eigen::Vector3d disturbance_force_ = Eigen::Vector3d::Zero();   // LVLH [N]
+    Eigen::Vector3d disturbance_torque_ = Eigen::Vector3d::Zero();  // body [N.m]
 
     // State vector: [x, y, z, qw, qx, qy, qz, vx, vy, vz, wx, wy, wz, wrx, wry, wrz] (16)
     // Note: Quaternions are stored [w, x, y, z] to match customized layout

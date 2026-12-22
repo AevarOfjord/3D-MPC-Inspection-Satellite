@@ -196,6 +196,11 @@ class SatellitePhysicalParams(BaseModel):
         ge=0,
         description="External disturbance torque (std dev) in N*m",
     )
+    random_seed: int | None = Field(
+        _PHYS_DEFAULT.random_seed,
+        ge=0,
+        description="Seed for noise and disturbances. Null gives new values each run.",
+    )
 
     @field_validator("thruster_positions")
     @classmethod

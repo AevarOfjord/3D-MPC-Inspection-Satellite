@@ -22,6 +22,7 @@ except Exception as exc:  # pragma: no cover - import-time runtime mismatch deta
     SimulationEngine = None  # type: ignore
     SatelliteParams = None  # type: ignore
 
+from controller.shared.python.physics.disturbance import RandomDisturbance
 from controller.shared.python.physics.orbital_config import OrbitalConfig
 from controller.shared.python.utils.orientation_utils import (
     euler_xyz_to_quat_wxyz,
@@ -85,6 +86,15 @@ class CppSatelliteSimulator:
             self._cpp_params.orbital_radius,
             self._cpp_params.use_two_body,
         )
+
+        physics = app_config.physics
+        self._disturbance: RandomDisturbance | None = None
+        if physics.use_realistic_physics and physics.random_disturbances_enabled:
+            self._disturbance = RandomDisturbance(
+                physics.disturbance_force_std,
+                physics.disturbance_torque_std,
+                physics.random_seed,
+            )
 
         # Local state cache (setters invalidate the cache).
 
@@ -296,6 +306,13 @@ class CppSatelliteSimulator:
         """Set reaction wheel torques for the NEXT step."""
         self._current_rw_torques[:] = torque
 
+    def _apply_disturbance(self, dt: float) -> None:
+        """Hold the current disturbance over the coming dt, then advance it."""
+        if self._disturbance is None:
+            return
+        self.engine.set_disturbance(*self._disturbance.sample())
+        self._disturbance.advance(dt)
+
     def update_physics(self, dt: float):
         """
         Step the physics simulation.
@@ -303,6 +320,7 @@ class CppSatelliteSimulator:
         Args:
             dt: Time to step (RK4 handles arbitrary dt).
         """
+        self._apply_disturbance(dt)
         self.engine.step(dt, self._current_thruster_cmds, self._current_rw_torques)
         self.simulation_time += dt
         self._invalidate_state_cache()
@@ -318,6 +336,7 @@ class CppSatelliteSimulator:
         if steps <= 0:
             return
 
+        self._apply_disturbance(dt * steps)
         self.engine.step_batch(
             steps, dt, self._current_thruster_cmds, self._current_rw_torques
         )

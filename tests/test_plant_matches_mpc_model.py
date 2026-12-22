@@ -11,6 +11,7 @@ from controller.shared.python.simulation.cpp_backend import CppSatelliteSimulato
 def _config(two_body: bool):
     cfg = SimulationConfig.create_default().clone().app_config
     cfg.physics.use_two_body_gravity = two_body
+    cfg.physics.use_realistic_physics = False
     return cfg
 
 

@@ -45,6 +45,9 @@ PYBIND11_MODULE(_cpp_sim, m) {
         .def("step_batch", &SimulationEngine::step_batch,
              py::arg("steps"), py::arg("dt"), py::arg("thruster_cmds"), py::arg("rw_torques"),
              "Advance simulation by multiple steps with constant inputs")
+        .def("set_disturbance", &SimulationEngine::set_disturbance,
+             py::arg("force_lvlh"), py::arg("torque_body"),
+             "Set an external force [N, LVLH] and torque [N.m, body], held until changed")
         .def("get_state", &SimulationEngine::get_state,
              "Get current state vector [16]")
         .def("get_rw_speeds", &SimulationEngine::get_rw_speeds,
