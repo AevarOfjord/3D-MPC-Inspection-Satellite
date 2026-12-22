@@ -343,10 +343,8 @@ def compile_unified_mission_runtime(
         ),
     )
 
-    # Disable Two-Body gravity (1/r^2) for runtime missions.
-    # This allows simulation in relative frames (e.g., LVLH with coordinates ~10m)
-    # without the physics engine interpreting them as being at the Earth's center (r=10m).
-    # This ensures high-precision visualization (no jitter) while avoiding physics singularities.
+    # Runtime missions use CW relative dynamics, the same model the MPC predicts
+    # with. Two-body mode uses the same LVLH frame but adds the nonlinear terms.
     sim_config.app_config.physics.use_two_body_gravity = False
 
     runtime_path_speed = float(runtime_plan.path_speed_mps)

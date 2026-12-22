@@ -124,7 +124,7 @@ class SatellitePhysicalParams(BaseModel):
     )
     use_two_body_gravity: bool = Field(
         True,
-        description="Enable Two-Body (1/r^2) gravity. Set False for relative/inertial simulation.",
+        description="Simulate full two-body relative motion. Set False for linearized CW. Both use the LVLH frame.",
     )
     damping_linear: float = Field(
         _PHYS_DEFAULT.linear_damping_coeff,

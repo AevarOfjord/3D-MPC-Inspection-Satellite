@@ -26,7 +26,24 @@ def _open_browser_later(host: str, port: int) -> None:
     webbrowser.open(f"http://{host}:{port}")
 
 
+def _run_simulation_cli(argv: list[str]) -> int:
+    """Run the simulation CLI inside the bundle.
+
+    The dashboard starts simulations as `sys.executable run_simulation.py run ...`.
+    In a bundle `sys.executable` is this program, not a Python interpreter.
+    """
+    from controller.cli import app
+
+    sys.argv = argv
+    app()
+    return 0
+
+
 def main() -> int:
+    if len(sys.argv) > 1 and Path(sys.argv[1]).name == "run_simulation.py":
+        os.environ.setdefault("SATELLITE_CONTROL_ROOT", str(_runtime_root()))
+        return _run_simulation_cli(sys.argv[1:])
+
     parser = argparse.ArgumentParser(description="Start packaged Mission Control app.")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)

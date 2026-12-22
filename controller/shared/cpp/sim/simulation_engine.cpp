@@ -4,6 +4,11 @@
 
 namespace satellite_control {
 
+namespace {
+constexpr double kFallbackRwInertia = 1e-3;  // kg·m² — used when config omits RW inertia
+constexpr double kMinRwInertia = 1e-6;       // kg·m² — minimum physically plausible inertia
+}  // namespace
+
 SimulationEngine::SimulationEngine(const SatelliteParams& params, double mean_motion,
                                    double mu, double target_radius, bool use_nonlinear)
     : params_(params),
@@ -13,6 +18,15 @@ SimulationEngine::SimulationEngine(const SatelliteParams& params, double mean_mo
     state_ = Eigen::VectorXd::Zero(16);
     // Initialize quaternion to [1, 0, 0, 0]
     state_(3) = 1.0;
+
+    for (int i = 0; i < 3; ++i) {
+        if (i >= static_cast<int>(params_.rw_inertia.size()) || params_.rw_inertia[i] <= kMinRwInertia) {
+            std::cerr << "[SimEngine] WARNING: RW " << i
+                      << " inertia missing or <= " << kMinRwInertia
+                      << " kg·m²; using fallback " << kFallbackRwInertia
+                      << " kg·m². Check SatelliteParams.rw_inertia.\n";
+        }
+    }
 }
 
 void SimulationEngine::reset(const Eigen::VectorXd& state) {
@@ -25,6 +39,13 @@ void SimulationEngine::reset(const Eigen::VectorXd& state) {
     } else {
         throw std::invalid_argument("State must have 13 or 16 elements");
     }
+}
+
+double SimulationEngine::rw_inertia_or_fallback(int i) const {
+    if (i < static_cast<int>(params_.rw_inertia.size()) && params_.rw_inertia[i] > kMinRwInertia) {
+        return params_.rw_inertia[i];
+    }
+    return kFallbackRwInertia;
 }
 
 Eigen::VectorXd SimulationEngine::get_state() const {
@@ -98,10 +119,6 @@ void SimulationEngine::step(double dt, const std::vector<double>& thruster_cmds,
 
     // Re-normalize quaternion
     state_.segment<4>(3).normalize();
-
-    if (use_nonlinear_) {
-        two_body_dynamics_.propagate_target(dt);
-    }
 }
 
 void SimulationEngine::step_batch(int steps, double dt, const std::vector<double>& thruster_cmds, const std::vector<double>& rw_torques) {
@@ -143,12 +160,12 @@ Eigen::VectorXd SimulationEngine::compute_state_derivative(const Eigen::VectorXd
     Eigen::Vector3d r = s.segment<3>(0);
     Eigen::Vector3d v = s.segment<3>(7);
 
-    // Orbital gravity acceleration (Hill Frame)
+    // Orbital acceleration in the rotating LVLH (Hill) frame. Both options use
+    // the same frame as the MPC prediction model.
     Eigen::Vector3d grav_acc;
     if (use_nonlinear_) {
-        // Full two-body (nonlinear) gravity
-        Eigen::Vector3d target_pos = two_body_dynamics_.get_target_position();
-        grav_acc = two_body_dynamics_.compute_relative_acceleration(r, target_pos);
+        // Full two-body (nonlinear) relative motion
+        grav_acc = two_body_dynamics_.compute_lvlh_acceleration(r, v);
     } else {
         // Linear CW approximation
         grav_acc = cw_dynamics_.compute_acceleration(r, v);
@@ -176,28 +193,20 @@ Eigen::VectorXd SimulationEngine::compute_state_derivative(const Eigen::VectorXd
     Eigen::Matrix3d I_inv = I_mat.inverse();
 
     Eigen::Vector3d Iw = I_mat * w;
-    Eigen::Vector3d gyroscopic = w.cross(Iw);
+    // Wheels are body-axis aligned; include their stored momentum, as the MPC does.
+    Eigen::Vector3d h_rw;
+    for (int i = 0; i < 3; ++i) {
+        h_rw(i) = rw_inertia_or_fallback(i) * s(13 + i);
+    }
+    Eigen::Vector3d gyroscopic = w.cross(Iw + h_rw);
 
     dxdt.segment<3>(10) = I_inv * (body_torque - gyroscopic);
 
     // 5. Wheel Speed Derivative: T_rw / I_rw
     // RW speeds are at indices 13-15
-    constexpr double kFallbackRwInertia = 1e-3;  // kg·m² — used when config omits RW inertia
-    constexpr double kMinRwInertia = 1e-6;        // kg·m² — minimum physically plausible inertia
     for(int i=0; i<3; ++i) {
-        double inertia;
-        if (i < static_cast<int>(params_.rw_inertia.size()) && params_.rw_inertia[i] > kMinRwInertia) {
-            inertia = params_.rw_inertia[i];
-        } else {
-            std::cerr << "[SimEngine] WARNING: RW " << i
-                      << " inertia missing or <= " << kMinRwInertia
-                      << " kg·m²; using fallback " << kFallbackRwInertia
-                      << " kg·m². Check SatelliteParams.rw_inertia.\n";
-            inertia = kFallbackRwInertia;
-        }
-
         // omega_dot = T_rw / I_rw
-        dxdt(13 + i) = rw_torque(i) / inertia;
+        dxdt(13 + i) = rw_torque(i) / rw_inertia_or_fallback(i);
     }
 
     return dxdt;

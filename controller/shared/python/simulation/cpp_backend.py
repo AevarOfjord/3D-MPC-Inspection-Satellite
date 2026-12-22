@@ -77,13 +77,14 @@ class CppSatelliteSimulator:
         # Parse params from config
         self._cpp_params = self._create_satellite_params(app_config)
 
-        try:
-            orbital_mean_motion = float(app_config.physics.orbital.mean_motion)
-        except AttributeError:
-            # Fallback to default LEO if not configured in AppConfig
-            orbital_mean_motion = OrbitalConfig().mean_motion
-
-        self.engine = SimulationEngine(self._cpp_params, orbital_mean_motion)
+        # Use the same orbit as the MPC, and honor the configured gravity model.
+        self.engine = SimulationEngine(
+            self._cpp_params,
+            self._cpp_params.orbital_mean_motion,
+            self._cpp_params.orbital_mu,
+            self._cpp_params.orbital_radius,
+            self._cpp_params.use_two_body,
+        )
 
         # Local state cache (setters invalidate the cache).
 
@@ -175,7 +176,7 @@ class CppSatelliteSimulator:
 
         params.com_offset = np.array(cfg.physics.com_offset)
 
-        # Orbital parameters for MPC consistency (not used by simulation engine)
+        # Orbital parameters, shared with the MPC prediction model
         try:
             orbital_cfg = getattr(cfg.physics, "orbital", None)
             if orbital_cfg is not None:
@@ -210,9 +211,9 @@ class CppSatelliteSimulator:
             if hasattr(params, "orbital_mu"):
                 params.orbital_mu = 3.986004418e14
             if hasattr(params, "orbital_radius"):
-                params.orbital_radius = 6.778e6
+                params.orbital_radius = OrbitalConfig().orbital_radius
             if hasattr(params, "orbital_mean_motion"):
-                params.orbital_mean_motion = 0.0
+                params.orbital_mean_motion = OrbitalConfig().mean_motion
         if hasattr(params, "use_two_body"):
             params.use_two_body = getattr(cfg.physics, "use_two_body_gravity", True)
         return params

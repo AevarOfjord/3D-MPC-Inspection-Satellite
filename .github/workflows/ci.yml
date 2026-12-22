@@ -51,7 +51,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build/
-          key: cpp-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'src/cpp/**/*.cpp', 'src/cpp/**/*.hpp') }}
+          key: cpp-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'controller/**/*.cpp', 'controller/**/*.hpp') }}
           restore-keys: cpp-${{ runner.os }}-
 
       - name: Install project
@@ -97,6 +97,7 @@ jobs:
             --output artifacts/quality/fast_suite.json
 
       - name: Upload fast quality artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: quality-fast-summary
@@ -270,10 +271,10 @@ jobs:
       - name: Install doc deps
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[docs]"
+          python -m pip install "mkdocs-material>=9.5.0"
 
       - name: Build docs
-        run: make docs-build
+        run: mkdocs build --strict
 
   e2e:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
@@ -303,7 +304,7 @@ jobs:
       - name: Run E2E simulation test
         env:
           RUN_E2E_SIM_TESTS: "1"
-        run: python -m pytest -q tests/test_e2e_simulation.py --tb=short
+        run: .venv311/bin/python -m pytest -q tests/test_e2e_simulation.py --tb=short
 
       - name: Run full MPC quality suite
         run: |
@@ -314,6 +315,7 @@ jobs:
             --output artifacts/quality/full_suite.json
 
       - name: Upload full quality artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: quality-full-summary

@@ -10,7 +10,6 @@ Data/thruster_data/
 Data/Simulation/
 Data/Dashboard/
 src/Data/
-ui/src/data/
 logs/
 *.log
 tmp/

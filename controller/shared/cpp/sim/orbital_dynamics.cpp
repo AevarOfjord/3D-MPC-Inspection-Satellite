@@ -101,10 +101,7 @@ std::pair<Eigen::Matrix<double, 16, 16>, Eigen::Matrix<double, 16, 9>> CWDynamic
 TwoBodyDynamics::TwoBodyDynamics(double mu, double target_radius)
     : mu_(mu),
       target_radius_(target_radius),
-      mean_motion_(std::sqrt(mu / (target_radius * target_radius * target_radius))),
-      orbit_phase_(0.0),
-      target_pos_(target_radius, 0.0, 0.0),
-      target_vel_(0.0, mean_motion_ * target_radius, 0.0)
+      mean_motion_(std::sqrt(mu / (target_radius * target_radius * target_radius)))
 {
 }
 
@@ -134,27 +131,19 @@ Eigen::Vector3d TwoBodyDynamics::compute_relative_acceleration(
     return a_inspector - a_target;
 }
 
-void TwoBodyDynamics::propagate_target(double dt) {
-    // Simple circular orbit propagation
-    // For circular orbit: phase increases at rate n
-    orbit_phase_ += mean_motion_ * dt;
+Eigen::Vector3d TwoBodyDynamics::compute_lvlh_acceleration(
+    const Eigen::Vector3d& rel_position,
+    const Eigen::Vector3d& rel_velocity
+) const {
+    // In LVLH the target stays on the radial (+x) axis.
+    const Eigen::Vector3d target_pos(target_radius_, 0.0, 0.0);
+    Eigen::Vector3d acc = compute_relative_acceleration(rel_position, target_pos);
 
-    // Wrap phase to [0, 2π)
-    while (orbit_phase_ >= 2.0 * M_PI) {
-        orbit_phase_ -= 2.0 * M_PI;
-    }
-
-    // Update target position (circular orbit in x-y plane)
-    double r = target_radius_;
-    target_pos_.x() = r * std::cos(orbit_phase_);
-    target_pos_.y() = r * std::sin(orbit_phase_);
-    target_pos_.z() = 0.0;
-
-    // Update target velocity (tangent to orbit)
-    double v = mean_motion_ * r;
-    target_vel_.x() = -v * std::sin(orbit_phase_);
-    target_vel_.y() =  v * std::cos(orbit_phase_);
-    target_vel_.z() = 0.0;
+    // Coriolis and centrifugal terms for a frame rotating at +n about z.
+    const double n = mean_motion_;
+    acc.x() += 2.0 * n * rel_velocity.y() + n * n * rel_position.x();
+    acc.y() += -2.0 * n * rel_velocity.x() + n * n * rel_position.y();
+    return acc;
 }
 
 } // namespace satellite_control

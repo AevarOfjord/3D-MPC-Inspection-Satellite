@@ -1,9 +1,10 @@
-import { useMemo, Suspense, lazy } from 'react';
+import { useMemo, lazy } from 'react';
 import { Line } from '@react-three/drei';
 import * as THREE from 'three';
 
 import { StarlinkModel } from '../StarlinkModel';
 import { ISSModel } from '../ISSModel';
+import { ModelBoundary } from '../ModelBoundary';
 import { ORBIT_SCALE, EARTH_RADIUS_M, orbitSnapshot } from '../../data/orbitSnapshot';
 import { computeFacingEuler } from './modelPreviewUtils';
 
@@ -38,28 +39,28 @@ export function OrbitObjectsLayer() {
   );
 
   return (
-    <Suspense fallback={null}>
-      {orbitObjects.map((obj) => {
-        return obj.type === 'iss' ? (
-          <ISSModel
-            key={obj.id}
-            position={obj.position}
-            orientation={obj.resolvedOrientation}
-            realSpanMeters={obj.real_span_m}
-            scale={obj.scaleBoost}
-          />
-        ) : (
-          <StarlinkModel
-            key={obj.id}
-            position={obj.position}
-            orientation={obj.resolvedOrientation}
-            realSpanMeters={obj.real_span_m}
-            scale={obj.scaleBoost}
-            pivot={obj.pivot}
-          />
-        );
-      })}
-    </Suspense>
+    <>
+      {orbitObjects.map((obj) => (
+        <ModelBoundary key={obj.id}>
+          {obj.type === 'iss' ? (
+            <ISSModel
+              position={obj.position}
+              orientation={obj.resolvedOrientation}
+              realSpanMeters={obj.real_span_m}
+              scale={obj.scaleBoost}
+            />
+          ) : (
+            <StarlinkModel
+              position={obj.position}
+              orientation={obj.resolvedOrientation}
+              realSpanMeters={obj.real_span_m}
+              scale={obj.scaleBoost}
+              pivot={obj.pivot}
+            />
+          )}
+        </ModelBoundary>
+      ))}
+    </>
   );
 }
 
@@ -121,12 +122,14 @@ export function OrbitRingsLayer() {
 export function EarthLayer() {
   const earthRadius = EARTH_RADIUS_M * ORBIT_SCALE;
   return (
-    <Suspense fallback={null}>
-      <EarthModelLayer earthRadius={earthRadius} />
+    <>
+      <ModelBoundary>
+        <EarthModelLayer earthRadius={earthRadius} />
+      </ModelBoundary>
       <mesh>
         <sphereGeometry args={[earthRadius * 1.02, 32, 32]} />
         <meshStandardMaterial color="#4cc9f0" transparent opacity={0.08} />
       </mesh>
-    </Suspense>
+    </>
   );
 }

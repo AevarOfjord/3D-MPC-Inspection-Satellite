@@ -59,18 +59,15 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
 
-    try:
-        suite = run_mpc_quality_suite(
-            full=args.full,
-            fail_on_breach=args.fail_on_breach,
-            python_executable=args.python_executable,
-            keep_temp_files=args.keep_temp_files,
-            mission_m4=args.mission_m4,
-            mission_2m=args.mission_2m,
-        )
-    except RuntimeError as exc:
-        print(str(exc))
-        return 1
+    # Breaches set the exit code below, after they are printed and saved.
+    suite = run_mpc_quality_suite(
+        full=args.full,
+        fail_on_breach=False,
+        python_executable=args.python_executable,
+        keep_temp_files=args.keep_temp_files,
+        mission_m4=args.mission_m4,
+        mission_2m=args.mission_2m,
+    )
 
     for message in suite.messages:
         print(f"[WARN] {message}")

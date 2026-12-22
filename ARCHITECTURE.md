@@ -74,8 +74,8 @@ Compiled extensions are loaded through `controller/shared/python/cpp/__init__.py
 
 Available modules:
 
-- `_cpp_mpc`, `_cpp_mpc_nonlinear`, `_cpp_mpc_linear` for the OSQP-based C++ controller family
-- `_cpp_mpc_runtime` for unified runtime capability detection
+- `_cpp_mpc_runtime` for the unified runtime that solves all three OSQP profiles and reports backend capabilities
+- `_cpp_mpc` for direct bindings to the same SQP core (`controller/hybrid/cpp`)
 - `_cpp_sim` and `_cpp_physics` for plant propagation and orbital utilities
 
 The acados and IPOPT controllers currently use Python orchestration around their own nonlinear transcriptions rather than the OSQP-family C++ QP runtime.

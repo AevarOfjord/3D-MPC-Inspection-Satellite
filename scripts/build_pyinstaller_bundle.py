@@ -83,6 +83,21 @@ def _assert_size_budget(archive: Path, max_mb: int) -> None:
         )
 
 
+def _extension_modules(root: Path) -> list[Path]:
+    """Return the compiled C++ extensions.
+
+    Editable installs keep them outside the package, where PyInstaller's
+    import analysis cannot find them.
+    """
+    code = (
+        "from controller.shared.python import cpp\n"
+        "for n in ('_cpp_mpc', '_cpp_mpc_runtime', '_cpp_sim', '_cpp_physics'):\n"
+        "    print(getattr(cpp, n).__file__)\n"
+    )
+    out = subprocess.check_output([sys.executable, "-c", code], cwd=str(root))
+    return [Path(line) for line in out.decode().splitlines() if line.strip()]
+
+
 def _build_pyinstaller(root: Path, dist_dir: Path, work_dir: Path) -> Path:
     sep = _data_sep()
     cmd = [
@@ -102,11 +117,21 @@ def _build_pyinstaller(root: Path, dist_dir: Path, work_dir: Path) -> Path:
         str(work_dir / "work"),
         "--specpath",
         str(work_dir / "spec"),
+        # uvicorn loads the app from a string, so PyInstaller cannot see it.
+        "--collect-submodules",
+        "controller",
+        "--collect-submodules",
+        "uvicorn",
     ]
+    for extension in _extension_modules(root):
+        cmd.extend(["--add-binary", f"{extension}{sep}controller/shared/python/cpp"])
 
     data_sources = [
         (root / "ui" / "dist", "ui/dist"),
-        (root / "data", "data"),
+        (root / "data" / "assets", "data/assets"),
+        (root / "missions", "missions"),
+        (root / "scripts" / "run_simulation.py", "scripts"),
+        (root / "scripts" / "configs", "scripts/configs"),
     ]
     # Backward-compatibility fallback for legacy layouts.
     if not (root / "data").exists():

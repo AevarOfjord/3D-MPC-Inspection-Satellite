@@ -16,7 +16,7 @@ public:
      * @param mean_motion Orbital mean motion [rad/s]
      * @param mu Gravitational parameter [m³/s²] (default: Earth)
      * @param target_radius Target orbital radius [m]
-     * @param use_nonlinear Use full two-body dynamics instead of CW
+     * @param use_nonlinear Use full two-body relative motion instead of CW (both in LVLH)
      */
     SimulationEngine(const SatelliteParams& params, double mean_motion,
                      double mu = 3.986004418e14, double target_radius = 6.778e6,
@@ -71,6 +71,8 @@ private:
     // State vector: [x, y, z, qw, qx, qy, qz, vx, vy, vz, wx, wy, wz, wrx, wry, wrz] (16)
     // Note: Quaternions are stored [w, x, y, z] to match customized layout
     Eigen::VectorXd state_;
+
+    double rw_inertia_or_fallback(int i) const;
 
     // Dynamics
     Eigen::VectorXd compute_state_derivative(const Eigen::VectorXd& x, const Eigen::Vector3d& total_force, const Eigen::Vector3d& total_torque, const Eigen::Vector3d& total_rw_torque);

@@ -34,8 +34,6 @@ def _load_extension(name: str):
 
 for _mod in (
     "_cpp_mpc",
-    "_cpp_mpc_nonlinear",
-    "_cpp_mpc_linear",
     "_cpp_mpc_runtime",
     "_cpp_sim",
     "_cpp_physics",
