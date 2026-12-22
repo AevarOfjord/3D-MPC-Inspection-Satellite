@@ -41,6 +41,11 @@ void SimulationEngine::reset(const Eigen::VectorXd& state) {
     }
 }
 
+void SimulationEngine::set_disturbance(const Eigen::Vector3d& force_lvlh, const Eigen::Vector3d& torque_body) {
+    disturbance_force_ = force_lvlh;
+    disturbance_torque_ = torque_body;
+}
+
 double SimulationEngine::rw_inertia_or_fallback(int i) const {
     if (i < static_cast<int>(params_.rw_inertia.size()) && params_.rw_inertia[i] > kMinRwInertia) {
         return params_.rw_inertia[i];
@@ -179,7 +184,7 @@ Eigen::VectorXd SimulationEngine::compute_state_derivative(const Eigen::VectorXd
     Eigen::Matrix3d R = quat.toRotationMatrix();
 
     Eigen::Vector3d f_inertial = R * body_force;
-    Eigen::Vector3d acc_thrust = f_inertial / params_.mass;
+    Eigen::Vector3d acc_thrust = (f_inertial + disturbance_force_) / params_.mass;
 
     dxdt.segment<3>(7) = grav_acc + acc_thrust;
 
@@ -200,7 +205,7 @@ Eigen::VectorXd SimulationEngine::compute_state_derivative(const Eigen::VectorXd
     }
     Eigen::Vector3d gyroscopic = w.cross(Iw + h_rw);
 
-    dxdt.segment<3>(10) = I_inv * (body_torque - gyroscopic);
+    dxdt.segment<3>(10) = I_inv * (body_torque + disturbance_torque_ - gyroscopic);
 
     // 5. Wheel Speed Derivative: T_rw / I_rw
     // RW speeds are at indices 13-15

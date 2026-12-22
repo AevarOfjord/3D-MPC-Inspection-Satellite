@@ -424,10 +424,10 @@ class MissionReportGenerator:
         rand_dist = self.app_config.physics.random_disturbances_enabled
         f.write(f"  RANDOM_DISTURBANCES_ENABLED:   {rand_dist}\n")
         f.write(
-            f"  DISTURBANCE_FORCE_STD:         {self.app_config.physics.disturbance_force_std:.3f} N\n"
+            f"  DISTURBANCE_FORCE_STD:         {self.app_config.physics.disturbance_force_std:.2e} N\n"
         )
         f.write(
-            f"  DISTURBANCE_TORQUE_STD:        {self.app_config.physics.disturbance_torque_std:.4f} N·m\n\n"
+            f"  DISTURBANCE_TORQUE_STD:        {self.app_config.physics.disturbance_torque_std:.2e} N·m\n\n"
         )
 
         # Optional/Feature Flags

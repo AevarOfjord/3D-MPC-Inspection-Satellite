@@ -203,10 +203,23 @@ output = 1                                                (otherwise)
 
 ## 6.2 Continuous mode (`thruster_type == "CON"`)
 
-Current implementation behavior:
+With realistic physics (the default), each command takes effect `VALVE_DELAY` after it is sent, and the output then moves toward it by at most `dt_sim / THRUST_RAMPUP_TIME` per step. Without it, the output equals the command.
 
-- `thruster_actual_output = commanded_target` (direct pass-through),
-- even when realistic physics is enabled (no separate valve delay/ramp shaping branch is applied).
+## 6.3 Realistic effects and their defaults
+
+`physics.use_realistic_physics` (default `true`) turns on everything in this table. `physics.random_disturbances_enabled` can turn off the disturbance alone.
+
+| Effect | Default | Model |
+|---|---|---|
+| Position / velocity noise | 2 mm / 1 mm/s std | Independent per control step, on the state the MPC sees |
+| Attitude / rate noise | 0.05 deg / 0.01 deg/s std | Independent per control step, on the state the MPC sees |
+| Thruster delay / ramp-up | 40 ms / 10 ms | On actual thrust |
+| Thrust error | 2 % std | Per thruster, redrawn for each command |
+| Disturbance force / torque | 0.1 mN / 0.01 mN*m std | First-order Gauss-Markov, 60 s correlation time |
+
+The MPC model includes none of these. The values are engineering estimates, not measurements of specific hardware.
+
+`physics.random_seed` (default `0`) makes runs repeatable, so controllers can be compared on the same noise. Set it to `null` for new values each run. `scripts/configs/thesis_fairness_baseline.json` turns all of these effects off.
 
 ## 7. Stack Consistency
 

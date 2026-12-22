@@ -11,9 +11,12 @@ Thruster Valve Behavior:
 - PWM commands use duty cycle logic within control intervals
 """
 
+from collections import deque
 from typing import Protocol
 
 import numpy as np
+
+from controller.shared.python.utils.seeding import make_rng
 
 # Sentinel value stored in timing arrays to indicate "not yet set".
 # Must be sufficiently negative that it cannot be confused with a real
@@ -57,6 +60,8 @@ class ThrusterManager:
         thrust_rampup_time: float = 0.0,
         use_realistic_physics: bool = False,
         thruster_type: str = "PWM",
+        thrust_noise_std: float = 0.0,
+        seed: int | None = None,
     ):
         """
         Initialize thruster manager.
@@ -67,12 +72,21 @@ class ThrusterManager:
             thrust_rampup_time: Time for thrust to reach full value [s]
             use_realistic_physics: Enable valve delays and ramp-up
             thruster_type: 'PWM' (Binary) or 'CON' (Continuous)
+            thrust_noise_std: Fractional thrust error, redrawn for each command
+            seed: Seed for the thrust error (None gives a different run each time)
         """
         self.num_thrusters = num_thrusters
         self.VALVE_DELAY = valve_delay
         self.THRUST_RAMPUP_TIME = thrust_rampup_time
         self.use_realistic_physics = use_realistic_physics
         self.thruster_type = thruster_type
+        self.thrust_noise_std = thrust_noise_std
+        self._rng = make_rng(seed, "thrust")
+        self._thrust_gain = np.ones(num_thrusters, dtype=np.float64)
+
+        # CON mode: commands the valves have not acted on yet, as (due time, levels)
+        self._pending_commands: deque[tuple[float, np.ndarray]] = deque()
+        self._valve_target = np.zeros(num_thrusters, dtype=np.float64)
 
         # Current commanded pattern (duty cycle 0-1)
         self.current_thrusters = np.zeros(num_thrusters, dtype=np.float64)
@@ -131,6 +145,14 @@ class ThrusterManager:
             thruster_pattern = thruster_pattern[: self.num_thrusters]
 
         self.current_thrusters = thruster_pattern.copy()
+
+        if self.use_realistic_physics and self.thrust_noise_std > 0.0:
+            error = self._rng.normal(0.0, self.thrust_noise_std, self.num_thrusters)
+            self._thrust_gain = np.maximum(0.0, 1.0 + error)
+        if self.use_realistic_physics and self.thruster_type == "CON":
+            self._pending_commands.append(
+                (simulation_time + self.VALVE_DELAY, thruster_pattern.copy())
+            )
 
         # Record command time for each thruster that changed state
         for i in range(self.num_thrusters):
@@ -272,22 +294,21 @@ class ThrusterManager:
 
         elif self.thruster_type == "CON":
             # --- CONTINUOUS MODE ---
-            # Bypass all PWM/Valve logic and just output the commanded value
-            # We still allow for a simple delay/ramp if realistic physics is on,
-            # but usually continuous means "proportional valve" or electric prop.
-
-            for i in range(self.num_thrusters):
-                target = self.thruster_last_command[i]
-
-                # If we want instant response:
-                if not self.use_realistic_physics:
-                    self.thruster_actual_output[i] = target
-                else:
-                    # Simple first-order lag or rate limit could go here if needed
-                    # For now, let's assume continuous valves are fast enough or
-                    # modelled by the "ramp up" but without the binary switch.
-                    # Simplified: just pass it through for now as requested.
-                    self.thruster_actual_output[i] = target
+            # Proportional valves: no PWM, but realistic physics still delays each
+            # command by VALVE_DELAY and limits how fast the thrust can change.
+            if not self.use_realistic_physics:
+                self.thruster_actual_output[:] = self.thruster_last_command
+            else:
+                while (
+                    self._pending_commands
+                    and self._pending_commands[0][0] <= simulation_time + 1e-9
+                ):
+                    self._valve_target = self._pending_commands.popleft()[1]
+                change = self._valve_target - self.thruster_actual_output
+                if self.THRUST_RAMPUP_TIME > 0:
+                    max_change = sim_dt / self.THRUST_RAMPUP_TIME
+                    change = np.clip(change, -max_change, max_change)
+                self.thruster_actual_output += change
 
         # Update satellite if provided
         if satellite is not None:
@@ -312,7 +333,7 @@ class ThrusterManager:
             thruster_id = i + 1  # Thrusters are 1-indexed
 
             # Apply level to satellite physics
-            satellite.set_thruster_level(thruster_id, output)
+            satellite.set_thruster_level(thruster_id, output * self._thrust_gain[i])
 
             if output > 0.01:  # Threshold for activation
                 satellite.active_thrusters.add(thruster_id)

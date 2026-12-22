@@ -39,6 +39,7 @@ from controller.shared.python.utils.navigation_utils import (
 from controller.shared.python.utils.navigation_utils import (
     normalize_angle as _normalize_angle,
 )
+from controller.shared.python.utils.seeding import make_rng
 
 
 class SimulationStateValidator:
@@ -430,6 +431,7 @@ class SimulationStateValidator:
             self._noise_angvel_std = float(
                 getattr(physics, "angular_velocity_noise_std", 0.0)
             )
+            self._noise_rng = make_rng(getattr(physics, "random_seed", None), "sensors")
             self._noise_params_cached = True
 
         position_noise_std = self._noise_pos_std
@@ -439,17 +441,17 @@ class SimulationStateValidator:
 
         # Position noise — single vectorized call for 3 components
         if position_noise_std > 0.0:
-            noisy_state[0:3] += np.random.normal(0, position_noise_std, 3)
+            noisy_state[0:3] += self._noise_rng.normal(0, position_noise_std, 3)
 
         # Velocity noise — single vectorized call for 3 components
         if velocity_noise_std > 0.0:
-            noisy_state[7:10] += np.random.normal(0, velocity_noise_std, 3)
+            noisy_state[7:10] += self._noise_rng.normal(0, velocity_noise_std, 3)
 
         # Orientation noise (small random 3D rotation)
         if angle_noise_std > 0.0:
-            angle_noise = np.random.normal(0, angle_noise_std)
+            angle_noise = self._noise_rng.normal(0, angle_noise_std)
             if abs(angle_noise) > 0.0:
-                axis = np.random.normal(0.0, 1.0, 3)
+                axis = self._noise_rng.normal(0.0, 1.0, 3)
                 axis_norm = math.sqrt(
                     axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]
                 )
@@ -483,7 +485,9 @@ class SimulationStateValidator:
 
         # Angular velocity noise — single vectorized call for 3 components
         if angular_velocity_noise_std > 0.0:
-            noisy_state[10:13] += np.random.normal(0, angular_velocity_noise_std, 3)
+            noisy_state[10:13] += self._noise_rng.normal(
+                0, angular_velocity_noise_std, 3
+            )
 
         return noisy_state
 
