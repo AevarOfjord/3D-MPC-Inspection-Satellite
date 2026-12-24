@@ -296,6 +296,7 @@ class MPCController(Controller):
         # Build CasADi dynamics evaluator (if available)
         self._dynamics = None
         self._f_and_jacs = None
+        self._f_and_jacs_horizon = None
         if _CASADI_DYNAMICS is not None:
             try:
                 self._dynamics = _CASADI_DYNAMICS(
@@ -683,34 +684,42 @@ class MPCController(Controller):
         if not hasattr(self._cpp, "set_stage_linearisation"):
             return info
 
-        N = self._cpp.prediction_horizon
-        p = self._casadi_params
-        info.attempted_stages = int(N)
+        N = int(self._cpp.prediction_horizon)
+        info.attempted_stages = N
 
+        xs = np.column_stack([self._cpp.get_stage_state(k) for k in range(N)])
+        us = np.column_stack([self._cpp.get_stage_control(k) for k in range(N)])
+
+        # On first solve, stage states may be all-zero — use current
+        # state as fallback to avoid gravitational singularity at r=0.
+        at_origin = np.linalg.norm(xs[:3], axis=0) < 1e-6
+        xs[:, at_origin] = np.asarray(x_current, dtype=float)[:, None]
+
+        # One call for the whole horizon. A call per stage takes longer than the
+        # QP solve. Returns x_next, A and B with the stages side by side.
+        try:
+            if self._f_and_jacs_horizon is None:
+                self._f_and_jacs_horizon = self._f_and_jacs.map(N)
+            x_nexts, As, Bs = (
+                np.array(block)
+                for block in self._f_and_jacs_horizon(
+                    xs, us, self._casadi_params, self._dt
+                )
+            )
+        except Exception:
+            info.failed_stages = N
+            info.used_stale_fallback = True
+            logger.debug("CasADi evaluation failed", exc_info=True)
+            if strict_integrity:
+                info.integrity_failure = True
+                info.integrity_reason = "casadi_eval_exception"
+            return info
+
+        nx, nu = xs.shape[0], us.shape[0]
         for k in range(N):
-            x_k = np.array(self._cpp.get_stage_state(k), dtype=float)
-            u_k = np.array(self._cpp.get_stage_control(k), dtype=float)
-
-            # On first solve, stage states may be all-zero — use current
-            # state as fallback to avoid gravitational singularity at r=0.
-            if np.linalg.norm(x_k[:3]) < 1e-6:
-                x_k = np.array(x_current, dtype=float)
-
-            # CasADi f_and_jacs returns: (x_next, A_k, B_k)
-            try:
-                result = self._f_and_jacs(x_k, u_k, p, self._dt)
-                x_next = np.array(result[0]).ravel()
-                A_k = np.array(result[1])
-                B_k = np.array(result[2])
-            except Exception:
-                info.failed_stages += 1
-                info.used_stale_fallback = True
-                logger.debug("CasADi eval failed at stage %d", k, exc_info=True)
-                if strict_integrity:
-                    info.integrity_failure = True
-                    info.integrity_reason = f"casadi_eval_exception_stage_{k}"
-                    return info
-                continue
+            x_k, u_k, x_next = xs[:, k], us[:, k], x_nexts[:, k]
+            A_k = As[:, k * nx : (k + 1) * nx]
+            B_k = Bs[:, k * nu : (k + 1) * nu]
 
             if not (
                 np.all(np.isfinite(A_k))
