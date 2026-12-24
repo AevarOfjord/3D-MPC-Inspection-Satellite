@@ -469,8 +469,8 @@ class MPCParams(BaseModel):
     enable_delta_u_coupling: bool = Field(
         constants.Constants.ENABLE_DELTA_U_COUPLING,
         description=(
-            "Enable full temporal coupling for Δu smoothness cost "
-            "(more accurate, higher solver load)"
+            "Apply Q_smooth to the control change between steps "
+            "(off: apply it to the control magnitude)"
         ),
     )
     enable_gyro_jacobian: bool = Field(

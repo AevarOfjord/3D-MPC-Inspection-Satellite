@@ -46,6 +46,7 @@ PYBIND11_MODULE(_cpp_mpc, m) {
         .def_readwrite("R_thrust",             &MPCV2Params::R_thrust)
         .def_readwrite("R_rw_torque",          &MPCV2Params::R_rw_torque)
         .def_readwrite("Q_smooth",             &MPCV2Params::Q_smooth)
+        .def_readwrite("enable_delta_u_coupling", &MPCV2Params::enable_delta_u_coupling)
         .def_readwrite("thrust_pair_weight",   &MPCV2Params::thrust_pair_weight)
         .def_readwrite("thrust_l1_weight",     &MPCV2Params::thrust_l1_weight)
         // Path following
@@ -177,6 +178,9 @@ PYBIND11_MODULE(_cpp_mpc, m) {
         .def("get_reference_at_s", &SQPController::get_reference_at_s,
              py::arg("s_query"), py::arg("q_current"))
         // Python-side CasADi linearisation injection
+        .def("set_dynamics_sparsity", &SQPController::set_dynamics_sparsity,
+             py::arg("A_mask"), py::arg("B_mask"),
+             "Mark which entries of A and B can be non-zero.")
         .def("set_stage_linearisation", &SQPController::set_stage_linearisation,
              py::arg("k"), py::arg("A"), py::arg("B"), py::arg("d"),
              "Set linearisation data for horizon stage k.")

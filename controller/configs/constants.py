@@ -272,7 +272,7 @@ class _MPCTuningDefaults:
 
     # ----- Control effort -----
     Q_SMOOTH: float = 20.0  # smoothness penalty on Δu = u_k − u_{k-1}
-    R_THRUST: float = 0.02  # thruster command effort weight
+    R_THRUST: float = 10.0  # thruster command effort weight; higher = gentler, slower
     R_RW_TORQUE: float = 0.003  # reaction-wheel torque command effort weight
     THRUST_PAIR_WEIGHT: float = 0.8  # opposing-thruster co-fire penalty w·(u_i + u_j)²
     THRUST_L1_WEIGHT: float = 0.0  # L1 fuel bias; positive values promote coasting
@@ -299,9 +299,9 @@ class _MPCAdaptiveDefaults:
     )
 
     # ----- Delta-u coupling -----
-    # When True, explicit cross-stage Hessian entries for (u_{k-1}, u_k) are
-    # filled; currently pre-allocated but left at zero in practice.
-    ENABLE_DELTA_U_COUPLING: bool = False
+    # When True, Q_SMOOTH penalises the change between consecutive controls,
+    # ||u_k - u_{k-1}||². When False it penalises the control magnitude ||u_k||².
+    ENABLE_DELTA_U_COUPLING: bool = True
 
     # ----- Gyroscopic Jacobian -----
     # Adds the ω×(Iω + h_rw) Jacobian block to the linearization.

@@ -66,9 +66,10 @@ struct MPCV2Params {
     double Q_axis_align = 7000.0;
     double Q_quat_norm = 20.0;
     double Q_angvel = 1200.0;
-    double R_thrust = 0.02;
+    double R_thrust = 10.0;
     double R_rw_torque = 0.003;
     double Q_smooth = 20.0;
+    bool enable_delta_u_coupling = true;
     double thrust_pair_weight = 0.8;
     double thrust_l1_weight = 0.0;
 

@@ -72,16 +72,16 @@ The intended cost family is MPCC-style, but the actual QP cost assembled in the 
 
 The major ingredients are:
 
-- position/path term built from the active contouring and lag weights
+- position/path term built from the active contouring and lag weights, `w ||p - p_ref(s)||^2` with `p_ref(s)` linearised in `s`, so that progress slows down when the satellite cannot keep up (in `SETTLE`, `HOLD` and `COMPLETE` the reference point is fixed)
 - attitude tracking term about the path-derived reference quaternion
 - translational velocity damping
 - angular-rate damping
 - `s` anchor term and optional terminal `s` pull
 - wheel-torque and thruster effort
-- smoothness penalty coupling `u_k` and `u_{k-1}`
+- smoothness penalty coupling `u_k` and `u_{k-1}`, starting from the control applied last step
 - opposing-thruster pair penalty
 - optional linear thruster `L1` penalty
-- optional DARE-style terminal shaping
+- optional DARE-style terminal shaping about the terminal path reference
 
 The runtime also supports mode-dependent cost scaling for `TRACK`, `RECOVER`, `SETTLE`, `HOLD`, and `COMPLETE`.
 
@@ -113,7 +113,7 @@ This reference construction matters because the QP cost is always local to the c
 3. Evaluate CasADi linearization stage by stage along the current trajectory.
 4. If a stage linearization fails or returns non-finite values, keep going by reusing stale stage data instead of aborting the step.
 5. Assemble the sparse QP in the C++ runtime.
-6. Solve one OSQP QP.
+6. Solve one OSQP QP, with positions and path progress measured from the current state so that solver accuracy does not depend on the distance from the frame origin.
 7. Extract the first control move, update path progress bookkeeping, and store solve metadata.
 
 The defining feature is step 4: the controller prefers continuity of operation over strict linearization integrity.

@@ -19,6 +19,7 @@
 #include <cmath>
 #include <iostream>
 #include <numeric>
+#include <stdexcept>
 
 namespace satellite_control {
 namespace v2 {
@@ -47,10 +48,14 @@ SQPController::SQPController(
     // Allocate linearisation storage
     A_stages_.resize(N_, MatrixXd::Zero(nx_, nx_));
     B_stages_.resize(N_, MatrixXd::Zero(nx_, nu_));
+    A_mask_ = MatrixXb::Constant(nx_, nx_, true);
+    B_mask_ = MatrixXb::Constant(nx_, nu_, true);
     d_stages_.resize(N_, VectorXd::Zero(nx_));
 
     // DARE terminal
     dare_diag_ = VectorXd::Zero(16);
+
+    u_applied_ = VectorXd::Zero(nu_);
 
     // Pack satellite parameters for CasADi
     pack_casadi_params();
@@ -142,6 +147,13 @@ void SQPController::build_P_structure() {
         }
     }
 
+    // Position/progress cross-terms: the reference point moves with s
+    for (int k = 0; k <= N_; ++k) {
+        for (int i = 0; i < 3; ++i) {
+            triplets.emplace_back(k * nx_ + i, k * nx_ + 16, 0.0);
+        }
+    }
+
     // Control diagonals
     int u_base = (N_ + 1) * nx_;
     for (int k = 0; k < N_; ++k) {
@@ -217,14 +229,14 @@ void SQPController::build_A_structure() {
             // x_{k+1} coefficient: +I
             triplets.emplace_back(row + i, x_k1_offset + i, 1.0);
 
-            // x_k coefficients: -A_k (all columns)
+            // x_k coefficients: -A_k
             for (int j = 0; j < nx_; ++j) {
-                triplets.emplace_back(row + i, x_k_offset + j, 0.0);
+                if (A_mask_(i, j)) triplets.emplace_back(row + i, x_k_offset + j, 0.0);
             }
 
-            // u_k coefficients: -B_k (all columns)
+            // u_k coefficients: -B_k
             for (int j = 0; j < nu_; ++j) {
-                triplets.emplace_back(row + i, u_k_offset + j, 0.0);
+                if (B_mask_(i, j)) triplets.emplace_back(row + i, u_k_offset + j, 0.0);
             }
         }
         row += nx_;
@@ -282,6 +294,20 @@ void SQPController::build_A_structure() {
     u_qp_ = VectorXd::Constant(n_constraints_, OSQP_INFTY);
 }
 
+void SQPController::set_dynamics_sparsity(
+    const MatrixXb& A_mask,
+    const MatrixXb& B_mask
+) {
+    if (A_mask.rows() != nx_ || A_mask.cols() != nx_
+        || B_mask.rows() != nx_ || B_mask.cols() != nu_) {
+        throw std::invalid_argument("dynamics sparsity has the wrong shape");
+    }
+    A_mask_ = A_mask;
+    B_mask_ = B_mask;
+    build_A_structure();
+    setup_osqp();
+}
+
 void SQPController::setup_osqp() {
     cleanup_osqp();
 
@@ -293,8 +319,15 @@ void SQPController::setup_osqp() {
     osqp_settings_->eps_abs = static_cast<c_float>(params_.osqp_eps_abs);
     osqp_settings_->eps_rel = static_cast<c_float>(params_.osqp_eps_rel);
     osqp_settings_->warm_start = params_.osqp_warm_start ? 1 : 0;
+    // Close to where the step size settles in flight, so the first solves fit
+    // in the time limit.
+    osqp_settings_->rho = 0.01;
     osqp_settings_->adaptive_rho = 1;
-    osqp_settings_->polish = 1;
+    // OSQP's default picks this interval from the measured setup time, which
+    // makes the solution depend on how fast the computer is.
+    osqp_settings_->adaptive_rho_interval = 25;
+    // Polishing needs an extra factorisation and changes nothing at this tolerance.
+    osqp_settings_->polish = 0;
     osqp_settings_->verbose = params_.verbose ? 1 : 0;
     osqp_settings_->scaled_termination = 1;
     osqp_settings_->sigma = 1e-4;  // regularisation for PSD enforcement (increased for conditioning)
@@ -518,7 +551,7 @@ Vector4d SQPController::apply_quaternion_slew_limit(
 // Main control loop
 // ============================================================================
 
-ControlResultV2 SQPController::get_control_action(const VectorXd& x_current) {
+ControlResultV2 SQPController::get_control_action(const VectorXd& x_measured) {
     auto t_start = std::chrono::steady_clock::now();
     ControlResultV2 result;
     result.u = VectorXd::Zero(nu_);
@@ -529,11 +562,14 @@ ControlResultV2 SQPController::get_control_action(const VectorXd& x_current) {
         return result;
     }
 
-    // Update path progress tracking
+    // Start path progress at the point nearest the satellite. The caller cannot
+    // know it yet, so it also replaces the progress in the state.
+    VectorXd x_current = x_measured;
     if (path_.valid && !s_initialized_) {
         auto [s_proj, _, dist, ep_err] = path_.project(x_current.head<3>());
         s_runtime_ = s_proj;
         s_initialized_ = true;
+        x_current[16] = s_proj;
     }
 
     // 1. Shift trajectory (warm-start from previous solution)
@@ -561,26 +597,39 @@ ControlResultV2 SQPController::get_control_action(const VectorXd& x_current) {
     auto t4 = std::chrono::steady_clock::now();
 
     // 5. Update OSQP data in-place
-    osqp_update_P(osqp_work_, P_data_.data(),
-                  OSQP_NULL, static_cast<c_int>(P_data_.size()));
-    osqp_update_A(osqp_work_, A_data_.data(),
-                  OSQP_NULL, static_cast<c_int>(A_data_.size()));
-    osqp_update_lin_cost(osqp_work_, q_qp_.data());
-    osqp_update_bounds(osqp_work_, l_qp_.data(), u_qp_.data());
+    //    P and A go in together so the KKT matrix is factorised only once.
+    osqp_update_P_A(osqp_work_,
+                    P_data_.data(), OSQP_NULL, static_cast<c_int>(P_data_.size()),
+                    A_data_.data(), OSQP_NULL, static_cast<c_int>(A_data_.size()));
 
-    // Warm-start primal
-    if (has_warm_start_) {
-        // Build full warm-start vector from trajectory
-        VectorXd z_warm(n_vars_);
-        for (int k = 0; k <= N_; ++k) {
-            z_warm.segment(k * nx_, nx_) = x_traj_[k];
-        }
-        int u_base = (N_ + 1) * nx_;
-        for (int k = 0; k < N_; ++k) {
-            z_warm.segment(u_base + k * nu_, nu_) = u_traj_[k];
-        }
-        osqp_warm_start_x(osqp_work_, z_warm.data());
+    // Warm-start the primal. On the first call this is the current state held
+    // over the horizon, which is far closer to the answer than zero.
+    VectorXd z_warm(n_vars_);
+    for (int k = 0; k <= N_; ++k) {
+        z_warm.segment(k * nx_, nx_) = x_traj_[k];
     }
+    const int u_base = (N_ + 1) * nx_;
+    for (int k = 0; k < N_; ++k) {
+        z_warm.segment(u_base + k * nu_, nu_) = u_traj_[k];
+    }
+
+    // Solve for z - z_origin, with positions and s measured from the current
+    // state. OSQP's relative tolerance scales with the size of the terms, so in
+    // absolute coordinates the plan gets less accurate far from the frame origin.
+    VectorXd z_origin = VectorXd::Zero(n_vars_);
+    for (int k = 0; k <= N_; ++k) {
+        z_origin.segment<3>(k * nx_) = x_current.head<3>();
+        z_origin[k * nx_ + 16] = x_current[16];
+    }
+    const VectorXd q_shifted =
+        q_qp_ + P_qp_.selfadjointView<Eigen::Upper>() * z_origin;
+    const VectorXd row_origin = A_qp_ * z_origin;
+    const VectorXd l_shifted = l_qp_ - row_origin;
+    const VectorXd u_shifted = u_qp_ - row_origin;
+    osqp_update_lin_cost(osqp_work_, q_shifted.data());
+    osqp_update_bounds(osqp_work_, l_shifted.data(), u_shifted.data());
+    z_warm -= z_origin;
+    osqp_warm_start_x(osqp_work_, z_warm.data());
     auto t5 = std::chrono::steady_clock::now();
 
     // 6. Solve
@@ -592,14 +641,17 @@ ControlResultV2 SQPController::get_control_action(const VectorXd& x_current) {
                           osqp_work_->info->status_val == 2);   // SOLVED_INACCURATE
 
     if (solve_success) {
-        extract_solution(osqp_work_->solution->x);
+        const VectorXd z_solution =
+            Eigen::Map<const VectorXd>(osqp_work_->solution->x, n_vars_) + z_origin;
+        extract_solution(z_solution.data());
 
         // Update result
         result.u = u_traj_[0];
         result.status = 1;
         result.solver_status = static_cast<int>(osqp_work_->info->status_val);
         result.iterations = static_cast<int>(osqp_work_->info->iter);
-        result.objective = static_cast<double>(osqp_work_->info->obj_val);
+        result.objective = static_cast<double>(osqp_work_->info->obj_val)
+            + 0.5 * z_origin.dot(q_qp_ + q_shifted);
         result.sqp_iterations = 1;
 
         // Update path tracking
@@ -685,6 +737,7 @@ ControlResultV2 SQPController::get_control_action(const VectorXd& x_current) {
     result.terminal_progress_reward_active = last_terminal_progress_reward_active_;
     result.degenerate_tangent_fallback_count = last_degenerate_tangent_fallback_count_;
 
+    u_applied_ = result.u;
     control_step_counter_++;
     return result;
 }
@@ -696,18 +749,10 @@ ControlResultV2 SQPController::get_control_action(const VectorXd& x_current) {
 void SQPController::shift_trajectory() {
     if (!has_warm_start_) {
         // First call — initialise trajectory from current state.
-        // Use warm_start_control_ (previous control from Python) if available,
-        // otherwise fall back to zero.  v_s is always reset to nominal path
-        // speed so the virtual progress integrator starts sensibly.
+        // Start from the control applied last (zero on the first call).
         for (int k = 0; k < N_; ++k) {
             x_traj_[k + 1] = x_traj_[k];
-            if (warm_start_control_.size() == nu_) {
-                u_traj_[k] = warm_start_control_;
-            } else {
-                u_traj_[k] = VectorXd::Zero(nu_);
-            }
-            // Always reset v_s to nominal path speed regardless of warm-start.
-            u_traj_[k][nu_ - 1] = params_.path_speed;
+            u_traj_[k] = u_applied_;
         }
         return;
     }
@@ -796,13 +841,13 @@ void SQPController::linearise_dynamics() {
         for (int i = 0; i < nx_; ++i) {
             // -A_k entries
             for (int j = 0; j < nx_; ++j) {
-                A_qp_.coeffRef(base_row + i, x_k_col + j) = -Ak(i, j);
+                if (A_mask_(i, j)) A_qp_.coeffRef(base_row + i, x_k_col + j) = -Ak(i, j);
             }
             // +I entries (already set to 1.0, no update needed)
 
             // -B_k entries
             for (int j = 0; j < nu_; ++j) {
-                A_qp_.coeffRef(base_row + i, u_k_col + j) = -Bk(i, j);
+                if (B_mask_(i, j)) A_qp_.coeffRef(base_row + i, u_k_col + j) = -Bk(i, j);
             }
         }
     }
@@ -846,7 +891,18 @@ void SQPController::update_cost(const VectorXd& x_current) {
     }
     const double max_quat_step_rad = mode_ref_quat_max_step_rad();
 
+    // Terminal reference for the physical states. Without a path there is
+    // nothing to track, so hold the current pose at rest.
+    VectorXd x_terminal_ref = VectorXd::Zero(16);
+    x_terminal_ref.head<7>() = x_current.head<7>();
+
     int u_base = (N_ + 1) * nx_;
+
+    const bool terminal_mode =
+        (mode_ == RuntimeMode::SETTLE
+         || mode_ == RuntimeMode::HOLD
+         || mode_ == RuntimeMode::COMPLETE);
+    const bool couple_progress = !terminal_mode;
 
     // Build P and q from active weights
     for (int k = 0; k <= N_; ++k) {
@@ -921,8 +977,32 @@ void SQPController::update_cost(const VectorXd& x_current) {
                 q_qp_[x_offset + i] = -2.0 * w_pos * p_ref[i];
             }
 
+            if (is_terminal) {
+                x_terminal_ref.head<3>() = p_ref;
+                x_terminal_ref.segment<3>(7) = active_path_speed_ * t_ref;
+            }
+
             // Linear s term: q_s = -2 * Q_s_anchor * s_ref
             q_qp_[x_offset + 16] = -2.0 * w_s * s_k;
+
+            // The reference point is p(s), not a fixed point:
+            //   p(s) ~ p_ref + t (s - s_k)
+            // Expanding w ||p - p(s)||^2 couples position and progress, so the
+            // plan slows s down when the satellite cannot keep up. In terminal
+            // modes the reference is driven to the path end from outside.
+            if (couple_progress) {
+                double w_pos = scale * (active_Q_contour_ + active_Q_lag_);
+                if (is_terminal) w_pos += params_.Q_terminal_pos;
+                const Vector3d t_s = path_.get_tangent(s_k);
+                const Vector3d p_0 = p_ref - t_s * s_k;
+                P_qp_.coeffRef(x_offset + 16, x_offset + 16) += 2.0 * w_pos;
+                q_qp_[x_offset + 16] += 2.0 * w_pos * t_s.dot(p_0);
+                for (int i = 0; i < 3; ++i) {
+                    P_qp_.coeffRef(x_offset + i, x_offset + 16) =
+                        -2.0 * w_pos * t_s[i];
+                    q_qp_[x_offset + i] = -2.0 * w_pos * p_0[i];
+                }
+            }
 
             // Quaternion reference (linear term for attitude)
             if (x_current.size() >= 7) {
@@ -952,6 +1032,9 @@ void SQPController::update_cost(const VectorXd& x_current) {
                 }
                 ++quat_step_count;
                 q_prev_ref = q_ref;
+                if (is_terminal) {
+                    x_terminal_ref.segment<4>(3) = q_ref;
+                }
                 for (int i = 0; i < 4; ++i) {
                     q_qp_[x_offset + 3 + i] =
                         -2.0 * (scale * active_Q_attitude_ + params_.Q_quat_norm)
@@ -974,10 +1057,10 @@ void SQPController::update_cost(const VectorXd& x_current) {
     }
 
     // Control costs
-    const bool terminal_mode =
-        (mode_ == RuntimeMode::SETTLE
-         || mode_ == RuntimeMode::HOLD
-         || mode_ == RuntimeMode::COMPLETE);
+    // Smoothness: either Q_smooth * ||u_k - u_{k-1}||^2 with u_{-1} the control
+    // applied last step, or a plain magnitude penalty when coupling is off.
+    const bool couple_du = params_.enable_delta_u_coupling;
+    const double w_mag = couple_du ? 0.0 : active_Q_smooth_;
     const double progress_reward_term = terminal_mode ? 0.0 : params_.progress_reward;
     last_terminal_progress_reward_active_ =
         terminal_mode && (progress_reward_term > 0.0);
@@ -987,13 +1070,13 @@ void SQPController::update_cost(const VectorXd& x_current) {
         // RW torque (P = 2R for OSQP ½z^TPz)
         for (int i = 0; i < num_rw_; ++i) {
             P_qp_.coeffRef(u_offset + i, u_offset + i) =
-                2.0 * (params_.R_rw_torque + active_Q_smooth_) + 1e-6;
+                2.0 * (params_.R_rw_torque + w_mag) + 1e-6;
         }
 
         // Thrusters (P = 2R for OSQP ½z^TPz)
         for (int i = num_rw_; i < num_rw_ + num_thrusters_; ++i) {
             P_qp_.coeffRef(u_offset + i, u_offset + i) =
-                2.0 * (params_.R_thrust + active_Q_smooth_) + 1e-6;
+                2.0 * (params_.R_thrust + w_mag) + 1e-6;
 
             // L1 fuel bias (linear term since u_thr >= 0)
             if (params_.thrust_l1_weight > 0) {
@@ -1004,11 +1087,25 @@ void SQPController::update_cost(const VectorXd& x_current) {
         // Virtual speed v_s (P = 2Q for OSQP ½z^TPz)
         int vs_idx = u_offset + nu_ - 1;
         P_qp_.coeffRef(vs_idx, vs_idx) =
-            2.0 * (active_Q_progress_ + active_Q_smooth_) + 1e-6;
+            2.0 * active_Q_progress_ + 1e-6;
         // Linear: -2*Q_progress*v_ref  (quadratic tracking)
         //         - progress_reward    (pure linear incentive, no 2× factor)
         q_qp_[vs_idx] = -2.0 * active_Q_progress_ * active_path_speed_
                          - progress_reward_term;
+
+        if (couple_du) {
+            // u_k appears in its own increment and in the next one.
+            const double w2 = 2.0 * active_Q_smooth_;
+            const double diag = (k + 1 < N_) ? 2.0 * w2 : w2;
+            for (int i = 0; i < nu_; ++i) {
+                P_qp_.coeffRef(u_offset + i, u_offset + i) += diag;
+                if (k > 0) {
+                    P_qp_.coeffRef(u_offset - nu_ + i, u_offset + i) = -w2;
+                } else {
+                    q_qp_[u_offset + i] -= w2 * u_applied_[i];
+                }
+            }
+        }
 
         // Opposing thruster pairs (P = 2w for OSQP ½z^TPz)
         // For pair (i, j): P[i,i] += 2w, P[j,j] += 2w, P[i,j] += 2w (upper tri)
@@ -1035,9 +1132,13 @@ void SQPController::update_cost(const VectorXd& x_current) {
         if (control_step_counter_ % params_.dare_update_period_steps == 0) {
             dare_diag_ = compute_dare_terminal_diag(x_traj_.back().head(16));
         }
+        // The weight penalises (x_N - x_ref), so it needs the matching linear
+        // term. Without it the terminal state is pulled towards zero, which
+        // offsets the satellite towards the frame origin.
         int x_N_offset = N_ * nx_;
         for (int i = 0; i < 16; ++i) {
             P_qp_.coeffRef(x_N_offset + i, x_N_offset + i) += dare_diag_[i];
+            q_qp_[x_N_offset + i] -= dare_diag_[i] * x_terminal_ref[i];
         }
     }
 
@@ -1392,8 +1493,13 @@ Vector4d SQPController::build_reference_quaternion(
 // ============================================================================
 
 void SQPController::set_warm_start_control(const VectorXd& u_prev) {
-    warm_start_control_ = u_prev;
-    has_warm_start_ = true;
+    // Accepts the full control vector or only the thruster commands, which the
+    // actuator policy may have changed after the last solve.
+    if (u_prev.size() == nu_) {
+        u_applied_ = u_prev;
+    } else if (u_prev.size() == num_thrusters_) {
+        u_applied_.segment(num_rw_, num_thrusters_) = u_prev;
+    }
 }
 
 void SQPController::set_path_data(
@@ -1412,9 +1518,10 @@ void SQPController::set_path_data(
     path_.total_length = path_.s.back();
     path_.valid = true;
 
-    // Reset path tracking
+    // Reset path tracking. The stored plan belongs to the old path.
     s_runtime_ = 0.0;
     s_initialized_ = false;
+    has_warm_start_ = false;
     scan_ctx_.ref_initialized = false;
     scan_ctx_.ref_prev_x = Vector3d::Zero();
     scan_ctx_.ref_prev_y = Vector3d::Zero();
