@@ -252,7 +252,7 @@ export function MissionStudioLeftPanel() {
                 ? 'Insert guide points to bend transfers between paths.'
                 : activeTool === 'edit'
                   ? 'Refine the selected path or wire. Stretch, add, delete, or resample locally.'
-                  : 'Pick the next authoring task. Studio now exposes route health continuously while you work.';
+                  : 'Pick a tool below. The status panel shows what the route still needs.';
 
   return (
     <div className="flex flex-col gap-0">

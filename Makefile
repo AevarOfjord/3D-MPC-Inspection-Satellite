@@ -54,15 +54,13 @@ SYSTEM_CMAKE := $(shell PATH=$$(echo "$$PATH" | sed 's|$(CURDIR)/$(VENV_BIN):||g
 UI_DIR ?= ui
 UI_NODE_MODULES := $(UI_DIR)/node_modules
 UI_LOCKFILES := $(UI_DIR)/package-lock.json $(UI_DIR)/package.json
-ASSET_MODEL_DIR := data/assets/model_files
-UI_DIST_MODEL_DIR := $(UI_DIR)/dist/model_files
 RELEASE_DIR ?= release
 APP_BUNDLE_NAME ?= satellite-control-app
 APP_BUNDLE_DIR := $(RELEASE_DIR)/$(APP_BUNDLE_NAME)
 PYINSTALLER_APP_NAME ?= SatelliteControl
 PYINSTALLER_BUNDLE_DIR := $(RELEASE_DIR)/pyinstaller/$(PLATFORM)/$(PYINSTALLER_APP_NAME)
 PACKAGE_MAX_MB ?= 150
-PYINSTALLER_MAX_MB ?= 900
+PYINSTALLER_MAX_MB ?= 500
 # Stamp file used to avoid reinstalling Node dependencies on every `make run`.
 UI_DEPS_STAMP := $(UI_NODE_MODULES)/.deps-installed
 # Try to detect active scikit-build editable output directory.
@@ -76,13 +74,13 @@ COMPARE_ARGS ?=
 SWEEP_ARGS ?=
 CPP_IMPORT_CHECK_CMD := $(SKBUILD_RUNTIME_ENV) PYTHONPATH="$(CURDIR)$${PYTHONPATH:+:$$PYTHONPATH}" $(VENV_PY) -c "from controller.shared.python.cpp import _cpp_mpc, _cpp_sim, _cpp_physics"
 LINT_BACKEND_CMD := $(SKBUILD_RUNTIME_ENV) PYTHONPATH="$(CURDIR)$${PYTHONPATH:+:$$PYTHONPATH}" $(VENV_PY) -m ruff check controller tests
-TEST_COV_CMD := $(SKBUILD_RUNTIME_ENV) PYTHONPATH="$(CURDIR)$${PYTHONPATH:+:$$PYTHONPATH}" $(VENV_PY) -m pytest -q --tb=short --cov=controller --cov-report=term-missing --cov-fail-under=30
+TEST_COV_CMD := $(SKBUILD_RUNTIME_ENV) PYTHONPATH="$(CURDIR)$${PYTHONPATH:+:$$PYTHONPATH}" $(VENV_PY) -m pytest --cov=controller --cov-report=term-missing --cov-fail-under=30
 
 # ============================================================================
 # Help
 # ============================================================================
 
-.PHONY: help run run-app stop backend backend-prod frontend ui-build sync-ui-model-assets package-app package-pyinstaller smoke-pyinstaller package-clean \
+.PHONY: help run run-app stop backend backend-prod frontend ui-build package-app package-pyinstaller smoke-pyinstaller package-clean \
 	sim sweep comparison install test test-cov test-ui test-ui-e2e lint lint-backend lint-ui docs-check docs-build release-v4-beta release-v4-final clean rebuild \
 	check-python check-cmake venv build dashboard install-dev clean-build
 
@@ -97,7 +95,6 @@ help:
 	@echo "  make run          Start backend + frontend dev servers (stops existing instances first)"
 	@echo "  make run-app      Start backend only and serve prebuilt UI from ui/dist at :8000"
 	@echo "  make stop         Stop running backend and frontend processes"
-	@echo "  make sync-ui-model-assets Sync canonical data/assets/model_files -> ui/dist/model_files"
 	@echo "  make ui-build     Build production UI bundle into ui/dist"
 	@echo "  make package-app  Create distributable prebuilt app bundle under ./release"
 	@echo "  make package-pyinstaller Build OS-native PyInstaller bundle + archive under ./release"
@@ -213,16 +210,9 @@ $(UI_DEPS_STAMP): $(UI_LOCKFILES)
 frontend: $(UI_DEPS_STAMP)
 	cd $(UI_DIR) && npm run dev
 
-# Keep `data/assets/model_files` as the canonical source and mirror into built UI assets.
-sync-ui-model-assets:
-	@rm -rf "$(UI_DIST_MODEL_DIR)"
-	@mkdir -p "$(UI_DIST_MODEL_DIR)"
-	@cp -R "$(ASSET_MODEL_DIR)/." "$(UI_DIST_MODEL_DIR)/"
-
 # Build production UI assets consumed by backend-prod/run-app.
 ui-build: $(UI_DEPS_STAMP)
 	cd $(UI_DIR) && npm run build
-	@$(MAKE) sync-ui-model-assets
 
 # One-command app startup using prebuilt UI bundle.
 run-app: stop backend-prod
@@ -252,9 +242,6 @@ package-app: ui-build
 		--exclude '.venv311/' \
 		--exclude 'ui/node_modules/' \
 		--exclude 'ui/npm_cache/' \
-		--exclude 'ui/public/model_files/' \
-		--exclude 'ui/dist/model_files/' \
-		--exclude 'ui/dist/models/' \
 		--exclude '/data/simulation_data/' \
 		--exclude '/Data/Simulation/' \
 		./ "$(APP_BUNDLE_DIR)/"
@@ -265,7 +252,10 @@ package-app: ui-build
 		'set -euo pipefail' \
 		'ROOT_DIR="$$(cd "$$(dirname "$$0")" && pwd)"' \
 		'cd "$$ROOT_DIR"' \
-		'python3 scripts/start_app.py' > "$(APP_BUNDLE_DIR)/RUN_APP.sh"
+		'if [ -x ".venv311/bin/python" ]; then' \
+		'  exec ".venv311/bin/python" "scripts/start_app.py"' \
+		'fi' \
+		'exec python3 "scripts/start_app.py"' > "$(APP_BUNDLE_DIR)/RUN_APP.sh"
 	@chmod +x "$(APP_BUNDLE_DIR)/RUN_APP.sh"
 	@printf '%s\n' \
 		'#!/usr/bin/env bash' \
@@ -492,7 +482,7 @@ install: venv check-cmake
 
 # Run test suite.
 test:
-	$(SKBUILD_RUNTIME_ENV) PYTHONPATH="$(CURDIR)$${PYTHONPATH:+:$$PYTHONPATH}" $(VENV_PY) -m pytest -q --tb=short
+	$(SKBUILD_RUNTIME_ENV) PYTHONPATH="$(CURDIR)$${PYTHONPATH:+:$$PYTHONPATH}" $(VENV_PY) -m pytest
 
 # Run test suite with coverage quality gate.
 test-cov:

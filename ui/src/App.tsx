@@ -14,7 +14,6 @@ const FocusButton = lazy(() =>
 const RunnerView = lazy(() =>
   import('./components/RunnerWindow').then((m) => ({ default: m.RunnerView }))
 );
-import { useMissionBuilder } from './hooks/useMissionBuilder';
 import { Monitor, Terminal, Database, FileText, Settings, Keyboard } from 'lucide-react';
 import { useDialog } from './feedback/feedbackContext';
 import { parseStoredAppMode, type AppMode } from './utils/appMode';
@@ -32,7 +31,6 @@ const ViewerModeView = lazy(() =>
 const MissionStudioLayout = lazy(() =>
   import('./components/MissionStudio/MissionStudioLayout').then((m) => ({ default: m.MissionStudioLayout }))
 );
-import { ORBIT_SCALE } from './data/orbitSnapshot';
 
 const APP_MODE_STORAGE_KEY = 'mission_control_app_mode_v1';
 
@@ -115,12 +113,8 @@ function App() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false);
   const eventCount = useTelemetryStore(s => s.events.length);
-  const latestTelemetry = useTelemetryStore(s => s.latest);
-  const scanFocusRef = useRef<string>('');
   const activeToolMeta = TOOL_META[appMode];
 
-  // Builder Hook (Hoisted State)
-  const builder = useMissionBuilder();
   const is3DPrefetchedRef = useRef(false);
 
   const preload3DModules = () => {
@@ -243,7 +237,7 @@ function App() {
         return;
       }
 
-      if (event.key === '?') {
+      if (event.key === '?' && !isEditableEventTarget(event.target)) {
         event.preventDefault();
         setCommandPaletteOpen(false);
         setShortcutHelpOpen(true);
@@ -282,70 +276,14 @@ function App() {
     switchToViewer,
   ]);
 
-  useEffect(() => {
-    if (appMode !== 'studio') return;
-    const selectedObjectId = builder.state.selectedObjectId;
-    const editingWaypoint = Boolean(
-      selectedObjectId &&
-        (selectedObjectId.startsWith('waypoint-') || selectedObjectId.startsWith('spline-'))
-    );
-    const editingScanControls =
-      editingWaypoint ||
-      builder.state.centerDragActive ||
-      !!builder.state.selectedProjectScanPlaneHandle ||
-      !!builder.state.selectedScanCenterHandle ||
-      !!builder.state.selectedKeyLevelHandle ||
-      !!builder.state.selectedConnectorControl;
-    if (editingScanControls) return;
-    const path = builder.state.previewPath;
-    if (!path || path.length === 0) return;
-    let minX = path[0][0];
-    let minY = path[0][1];
-    let minZ = path[0][2];
-    let maxX = path[0][0];
-    let maxY = path[0][1];
-    let maxZ = path[0][2];
-    for (const p of path) {
-      minX = Math.min(minX, p[0]);
-      minY = Math.min(minY, p[1]);
-      minZ = Math.min(minZ, p[2]);
-      maxX = Math.max(maxX, p[0]);
-      maxY = Math.max(maxY, p[1]);
-      maxZ = Math.max(maxZ, p[2]);
-    }
-    const center: [number, number, number] = [
-      (minX + maxX) / 2,
-      (minY + maxY) / 2,
-      (minZ + maxZ) / 2,
-    ];
-    const extent = Math.max(maxX - minX, maxY - minY, maxZ - minZ);
-    const key = `${path.length}:${center.map(v => v.toFixed(3)).join(',')}:${extent.toFixed(3)}`;
-    if (scanFocusRef.current === key) return;
-    scanFocusRef.current = key;
-    const distance = Math.max(extent * 2.5, 5);
-    useCameraStore.getState().requestFocus(
-      [center[0] * ORBIT_SCALE, center[1] * ORBIT_SCALE, center[2] * ORBIT_SCALE],
-      distance * ORBIT_SCALE
-    );
-  }, [
-    appMode,
-    builder.state.previewPath,
-    builder.state.selectedObjectId,
-    builder.state.centerDragActive,
-    builder.state.selectedProjectScanPlaneHandle,
-    builder.state.selectedScanCenterHandle,
-    builder.state.selectedKeyLevelHandle,
-    builder.state.selectedConnectorControl,
-  ]);
-
   return (
     <div className="flex flex-col h-screen bg-[color:var(--v4-bg)] text-[color:var(--v4-text-1)]">
       <TelemetryBridge />
 
-      <header className="flex-none border-b border-[color:var(--v4-border)]/80 select-none z-50 bg-[color:var(--v4-surface-1)]/96 backdrop-blur-xl shadow-[0_18px_48px_rgba(2,6,23,0.35)]">
+      <header className="flex-none border-b border-v4-border/80 select-none z-50 bg-v4-surface-1/[0.96] backdrop-blur-xl shadow-[0_18px_48px_rgba(2,6,23,0.35)]">
         <div className="px-5 py-3 flex items-center justify-between gap-4">
           <div className="flex items-center gap-5 min-w-0">
-            <div className="flex rounded-2xl border border-[color:var(--v4-border)]/70 bg-[color:var(--v4-surface-2)]/72 p-1 gap-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+            <div className="flex rounded-2xl border border-v4-border/70 bg-v4-surface-2/[0.72] p-1 gap-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
               {(
                 [
                   ['viewer', switchToViewer, preload3DModules],
@@ -408,10 +346,10 @@ function App() {
         </div>
 
         {appMode === 'viewer' || (appMode === 'settings' && settingsDirty) ? (
-          <div className="px-5 py-3 border-t border-[color:var(--v4-border)]/70 bg-[color:var(--v4-surface-2)]/70 flex items-center justify-between gap-4">
+          <div className="px-5 py-3 border-t border-v4-border/70 bg-v4-surface-2/70 flex items-center justify-between gap-4">
             {appMode === 'viewer' ? (
               <div className="flex items-center gap-3">
-                <div className="flex rounded-xl border border-[color:var(--v4-border)] bg-[color:var(--v4-surface-1)]/65 p-1 gap-1 items-center">
+                <div className="flex rounded-xl border border-[color:var(--v4-border)] bg-v4-surface-1/[0.65] p-1 gap-1 items-center">
                   <Suspense fallback={null}>
                     <FocusButton />
                   </Suspense>
@@ -514,7 +452,7 @@ function App() {
 
         {appMode === 'viewer' && (
           <Suspense fallback={<ModeLoading label="Loading Viewer..." />}>
-            <ViewerModeView viewMode={viewMode} builder={builder} latestTelemetry={latestTelemetry} />
+            <ViewerModeView viewMode={viewMode} />
           </Suspense>
         )}
       </main>

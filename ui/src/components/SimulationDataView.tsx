@@ -191,8 +191,8 @@ export const SimulationDataView: React.FC = () => {
         <div className="grid min-h-0 flex-1 gap-4 xl:grid-cols-[280px_320px_minmax(0,1fr)]">
           <Panel
             title="Saved Runs"
-            className="min-h-0 flex flex-col"
-            bodyClassName="flex min-h-0 flex-1 flex-col p-0"
+            className="min-h-0"
+            bodyClassName="flex min-h-0 flex-1 flex-col"
           >
             <div className="min-h-0 flex-1 overflow-y-auto">
               {runs.length === 0 ? (
@@ -210,7 +210,7 @@ export const SimulationDataView: React.FC = () => {
                       setSelectedFile(null);
                       setCurrentDir('');
                     }}
-                    className={`flex w-full flex-col gap-1 border-b border-[color:var(--v4-border)]/60 px-4 py-3 text-left transition-colors ${
+                    className={`flex w-full flex-col gap-1 border-b border-v4-border/60 px-4 py-3 text-left transition-colors ${
                       selectedRunId === run.id
                         ? 'bg-cyan-950/35 text-cyan-100'
                         : 'text-[color:var(--v4-text-2)] hover:bg-white/5'
@@ -223,8 +223,8 @@ export const SimulationDataView: React.FC = () => {
             </div>
           </Panel>
 
-          <Panel className="min-h-0 flex flex-col" bodyClassName="flex min-h-0 flex-1 flex-col p-0">
-            <div className="flex items-center justify-between gap-3 border-b border-[color:var(--v4-border)]/60 px-4 py-2 text-xs text-[color:var(--v4-text-3)]">
+          <Panel className="min-h-0" bodyClassName="flex min-h-0 flex-1 flex-col">
+            <div className="flex items-center justify-between gap-3 border-b border-v4-border/60 px-4 py-2 text-xs text-[color:var(--v4-text-3)]">
               <span className="truncate">/{currentDir}</span>
               {selectedRunId ? (
                 currentDir ? (
@@ -267,7 +267,7 @@ export const SimulationDataView: React.FC = () => {
                       }
                       setSelectedFile(file);
                     }}
-                    className={`flex w-full items-center gap-2 border-b border-[color:var(--v4-border)]/50 px-4 py-2 text-left transition-colors ${
+                    className={`flex w-full items-center gap-2 border-b border-v4-border/50 px-4 py-2 text-left transition-colors ${
                       selectedFile?.path === file.path
                         ? 'bg-cyan-950/35 text-cyan-100'
                         : 'text-[color:var(--v4-text-2)] hover:bg-white/5'
@@ -293,7 +293,7 @@ export const SimulationDataView: React.FC = () => {
             </div>
           </Panel>
 
-          <Panel className="min-h-0 flex flex-col" bodyClassName="flex min-h-0 flex-1 flex-col p-0">
+          <Panel className="min-h-0" bodyClassName="flex min-h-0 flex-1 flex-col">
             <div className="relative min-h-0 flex-1 overflow-hidden bg-[#050816]">
               {selectedFile && selectedRunId ? (
                 <div className="absolute right-4 top-4 z-10">
@@ -301,11 +301,16 @@ export const SimulationDataView: React.FC = () => {
                     href={`${API_BASE_URL}/simulations/${selectedRunId}/files/${selectedFile.path}`}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-2 rounded-lg border border-[color:var(--v4-border)] bg-[color:var(--v4-surface-1)]/80 px-3 py-1.5 text-xs text-[color:var(--v4-text-2)] hover:border-cyan-500 hover:text-cyan-200"
+                    className="inline-flex items-center gap-2 rounded-lg border border-[color:var(--v4-border)] bg-v4-surface-1/80 px-3 py-1.5 text-xs text-[color:var(--v4-text-2)] hover:border-cyan-500 hover:text-cyan-200"
                   >
                     <Download size={14} />
                     Download
                   </a>
+                </div>
+              ) : null}
+              {!selectedFile ? (
+                <div className="absolute inset-0 flex items-center justify-center px-8 text-center text-sm text-slate-500">
+                  Select a file to preview it.
                 </div>
               ) : null}
               {isLoading ? (

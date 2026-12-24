@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Text } from '@react-three/drei';
+import { AxisFaceLabels } from './AxisFaceLabels';
 
 export function SatellitePreview({ position, rotation }: { position: [number, number, number]; rotation: [number, number, number] }) {
     const euler = new THREE.Euler(
@@ -18,33 +18,7 @@ export function SatellitePreview({ position, rotation }: { position: [number, nu
                 <meshStandardMaterial attach="material-4" side={THREE.DoubleSide} color="#00c2ff" emissive="#1e3a8a" emissiveIntensity={0.25} metalness={0.45} roughness={0.25} />
                 <meshStandardMaterial attach="material-5" side={THREE.DoubleSide} color="#93c5fd" emissive="#1e3a8a" emissiveIntensity={0.15} metalness={0.35} roughness={0.35} />
             </mesh>
-            <Text position={[0.155, 0, 0]} rotation={[0, Math.PI / 2, 0]} fontSize={0.055} color="#ffffff" anchorX="center" anchorY="middle">
-              +X
-            </Text>
-            <Text position={[-0.155, 0, 0]} rotation={[0, -Math.PI / 2, 0]} fontSize={0.055} color="#ffffff" anchorX="center" anchorY="middle">
-              -X
-            </Text>
-            <Text position={[0, 0.155, 0]} rotation={[-Math.PI / 2, 0, 0]} fontSize={0.055} color="#ffffff" anchorX="center" anchorY="middle">
-              +Y
-            </Text>
-            <Text position={[0, -0.155, 0]} rotation={[Math.PI / 2, 0, 0]} fontSize={0.055} color="#ffffff" anchorX="center" anchorY="middle">
-              -Y
-            </Text>
-            <Text position={[0, 0, 0.155]} fontSize={0.055} color="#ffffff" anchorX="center" anchorY="middle">
-              +Z
-            </Text>
-            <Text position={[0, 0, -0.155]} rotation={[0, Math.PI, 0]} fontSize={0.055} color="#ffffff" anchorX="center" anchorY="middle">
-              -Z
-            </Text>
+            <AxisFaceLabels />
         </group>
     );
-}
-
-export function ReferenceModelFallback() {
-  return (
-    <mesh>
-      <sphereGeometry args={[0.4, 16, 16]} />
-      <meshStandardMaterial color="#60a5fa" wireframe opacity={0.75} transparent />
-    </mesh>
-  );
 }

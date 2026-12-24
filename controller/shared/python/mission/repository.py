@@ -2,7 +2,7 @@
 Mission repository helpers.
 
 Provides a single place for mission file discovery, resolution, and persistence
-for unified mission storage (`missions_unified`).
+for the mission files in `missions/`.
 """
 
 from __future__ import annotations

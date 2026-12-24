@@ -21,6 +21,7 @@ import type {
   SettingsConfig,
 } from './mpc-settings/mpcSettingsTypes';
 import { normalizeConfig } from './mpc-settings/mpcSettingsUtils';
+import { isErrorLine, isWarningLine } from '../utils/runnerLog';
 
 const DEFAULT_CONFIG_SOURCE = '__default__';
 
@@ -66,10 +67,10 @@ function formatDateTime(value?: string | null): string {
 
 function classifyLogTone(log: string): string {
   const normalized = log.toLowerCase();
-  if (normalized.includes('error') || normalized.includes('failed') || normalized.includes('traceback')) {
+  if (isErrorLine(log)) {
     return 'text-red-200';
   }
-  if (normalized.includes('warning') || normalized.includes('warn')) {
+  if (isWarningLine(log)) {
     return 'text-amber-200';
   }
   if (normalized.includes('simulation finished') || normalized.includes('simulation stopped')) {
@@ -97,10 +98,11 @@ export const RunnerView: React.FC<RunnerViewProps> = ({ hasUnsavedSettings = fal
   const [configMeta, setConfigMeta] = useState<RunnerConfigMeta | null>(null);
   const [runnerConfig, setRunnerConfig] = useState<SettingsConfig | null>(null);
   const [systemStatus, setSystemStatus] = useState<RunnerSystemStatus | null>(null);
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const consoleRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    // Scroll only the console. scrollIntoView would also move the panel around it.
+    consoleRef.current?.scrollTo({ top: consoleRef.current.scrollHeight });
   }, [logs]);
 
   const fetchControlPlane = async () => {
@@ -306,6 +308,7 @@ export const RunnerView: React.FC<RunnerViewProps> = ({ hasUnsavedSettings = fal
       await fetchControlPlane();
     } catch (e) {
       setLogs((prev) => [...prev, `>>> ${String(e)}\n`]);
+      setIsRunning(false);
       setIsStarting(false);
     }
   };
@@ -335,10 +338,10 @@ export const RunnerView: React.FC<RunnerViewProps> = ({ hasUnsavedSettings = fal
     let lastStatus = 'Idle';
     for (const log of logs) {
       const normalized = log.toLowerCase();
-      if (normalized.includes('error') || normalized.includes('failed')) {
+      if (isErrorLine(log)) {
         errorCount += 1;
       }
-      if (normalized.includes('warning') || normalized.includes('warn')) {
+      if (isWarningLine(log)) {
         warningCount += 1;
       }
       if (normalized.includes('process started')) {
@@ -398,12 +401,12 @@ export const RunnerView: React.FC<RunnerViewProps> = ({ hasUnsavedSettings = fal
                   </option>
                   {missions.map((mission) => (
                     <option key={mission} value={mission}>
-                      {mission}
+                      {mission.replace(/\.json$/i, '')}
                     </option>
                   ))}
                 </select>
                 <div className="text-xs text-[color:var(--v4-text-3)]">
-                  Select the mission payload for the next headless run.
+                  The mission to fly.
                 </div>
               </label>
 
@@ -430,7 +433,7 @@ export const RunnerView: React.FC<RunnerViewProps> = ({ hasUnsavedSettings = fal
                   ))}
                 </select>
                 <div className="text-xs text-[color:var(--v4-text-3)]">
-                  Choose the immutable Default config or apply a saved preset for the next run.
+                  Use the default settings or a preset saved in Settings.
                 </div>
               </label>
 
@@ -475,12 +478,12 @@ export const RunnerView: React.FC<RunnerViewProps> = ({ hasUnsavedSettings = fal
 
           <Panel
             title="Run Context"
-            subtitle="Execution state, config provenance, and tuning metadata for the active headless run."
+            subtitle="The settings the next run will use."
             className="min-h-0"
           >
             <div className="space-y-4">
               <dl className="grid gap-3 sm:grid-cols-2">
-                <div className="rounded-xl border border-[color:var(--v4-border)]/80 bg-[color:var(--v4-surface-2)]/70 p-3">
+                <div className="rounded-xl border border-v4-border/80 bg-v4-surface-2/70 p-3">
                   <dt className="text-[10px] uppercase tracking-[0.14em] text-[color:var(--v4-text-3)]">
                     Active Profile
                   </dt>
@@ -488,7 +491,7 @@ export const RunnerView: React.FC<RunnerViewProps> = ({ hasUnsavedSettings = fal
                     {activeProfileLabel}
                   </dd>
                 </div>
-                <div className="rounded-xl border border-[color:var(--v4-border)]/80 bg-[color:var(--v4-surface-2)]/70 p-3">
+                <div className="rounded-xl border border-v4-border/80 bg-v4-surface-2/70 p-3">
                   <dt className="text-[10px] uppercase tracking-[0.14em] text-[color:var(--v4-text-3)]">
                     Config Hash
                   </dt>
@@ -496,7 +499,7 @@ export const RunnerView: React.FC<RunnerViewProps> = ({ hasUnsavedSettings = fal
                     {configMeta?.config_hash ?? 'unknown'}
                   </dd>
                 </div>
-                <div className="rounded-xl border border-[color:var(--v4-border)]/80 bg-[color:var(--v4-surface-2)]/70 p-3">
+                <div className="rounded-xl border border-v4-border/80 bg-v4-surface-2/70 p-3">
                   <dt className="text-[10px] uppercase tracking-[0.14em] text-[color:var(--v4-text-3)]">
                     Generated
                   </dt>
@@ -504,7 +507,7 @@ export const RunnerView: React.FC<RunnerViewProps> = ({ hasUnsavedSettings = fal
                     {formatDateTime(configMeta?.generated_at)}
                   </dd>
                 </div>
-                <div className="rounded-xl border border-[color:var(--v4-border)]/80 bg-[color:var(--v4-surface-2)]/70 p-3">
+                <div className="rounded-xl border border-v4-border/80 bg-v4-surface-2/70 p-3">
                   <dt className="text-[10px] uppercase tracking-[0.14em] text-[color:var(--v4-text-3)]">
                     Config Source
                   </dt>
@@ -512,7 +515,7 @@ export const RunnerView: React.FC<RunnerViewProps> = ({ hasUnsavedSettings = fal
                     {configMeta?.active_preset_name ? `Preset: ${configMeta.active_preset_name}` : 'Default'}
                   </dd>
                 </div>
-                <div className="rounded-xl border border-[color:var(--v4-border)]/80 bg-[color:var(--v4-surface-2)]/70 p-3">
+                <div className="rounded-xl border border-v4-border/80 bg-v4-surface-2/70 p-3">
                   <dt className="text-[10px] uppercase tracking-[0.14em] text-[color:var(--v4-text-3)]">
                     Parameter Mode
                   </dt>
@@ -527,7 +530,7 @@ export const RunnerView: React.FC<RunnerViewProps> = ({ hasUnsavedSettings = fal
 
         <Panel
           title="Execution Console"
-          subtitle="Structured terminal output from the simulation runner. This is the execution surface, not a live viewport."
+          subtitle="Live output from the simulation. Open Viewer to play back finished runs."
           actions={
             <div className="flex items-center gap-2">
               <StatusPill tone={logSummary.errorCount > 0 ? 'danger' : 'neutral'}>
@@ -547,9 +550,9 @@ export const RunnerView: React.FC<RunnerViewProps> = ({ hasUnsavedSettings = fal
             </div>
           }
           className="min-h-0 flex-1"
-          bodyClassName="flex h-full min-h-0 flex-col p-0"
+          bodyClassName="flex min-h-0 flex-1 flex-col"
         >
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[color:var(--v4-border)]/80 bg-[color:var(--v4-surface-2)]/70 px-4 py-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-v4-border/80 bg-v4-surface-2/70 px-4 py-3 text-xs">
             <div className="flex flex-wrap items-center gap-2">
               <StatusPill tone={isConnected ? 'success' : 'danger'}>
                 {isConnected ? 'Socket Live' : 'Socket Offline'}
@@ -561,7 +564,8 @@ export const RunnerView: React.FC<RunnerViewProps> = ({ hasUnsavedSettings = fal
           </div>
 
           <div
-            className="flex-1 overflow-y-auto bg-[#050816] px-4 py-4 font-mono text-sm leading-6"
+            ref={consoleRef}
+            className="min-h-0 flex-1 overflow-y-auto bg-[#050816] px-4 py-4 font-mono text-sm leading-6"
             role="log"
             aria-live="polite"
           >
@@ -585,10 +589,9 @@ export const RunnerView: React.FC<RunnerViewProps> = ({ hasUnsavedSettings = fal
                 </div>
               ))
             )}
-            <div ref={bottomRef} />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[color:var(--v4-border)]/80 bg-[color:var(--v4-surface-2)]/80 px-4 py-2 text-[11px] uppercase tracking-[0.12em] text-[color:var(--v4-text-3)]">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-v4-border/80 bg-v4-surface-2/80 px-4 py-2 text-[11px] uppercase tracking-[0.12em] text-[color:var(--v4-text-3)]">
             <div className="flex items-center gap-2">
               {systemReady ? (
                 <CheckCircle2 size={14} className="text-emerald-400" />
