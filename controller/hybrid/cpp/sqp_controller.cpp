@@ -302,6 +302,9 @@ void SQPController::setup_osqp() {
     osqp_settings_->eps_abs = static_cast<c_float>(params_.osqp_eps_abs);
     osqp_settings_->eps_rel = static_cast<c_float>(params_.osqp_eps_rel);
     osqp_settings_->warm_start = params_.osqp_warm_start ? 1 : 0;
+    // Close to where the step size settles in flight, so the first solves fit
+    // in the time limit.
+    osqp_settings_->rho = 0.01;
     osqp_settings_->adaptive_rho = 1;
     // OSQP's default picks this interval from the measured setup time, which
     // makes the solution depend on how fast the computer is.
@@ -530,7 +533,7 @@ Vector4d SQPController::apply_quaternion_slew_limit(
 // Main control loop
 // ============================================================================
 
-ControlResultV2 SQPController::get_control_action(const VectorXd& x_current) {
+ControlResultV2 SQPController::get_control_action(const VectorXd& x_measured) {
     auto t_start = std::chrono::steady_clock::now();
     ControlResultV2 result;
     result.u = VectorXd::Zero(nu_);
@@ -541,11 +544,14 @@ ControlResultV2 SQPController::get_control_action(const VectorXd& x_current) {
         return result;
     }
 
-    // Update path progress tracking
+    // Start path progress at the point nearest the satellite. The caller cannot
+    // know it yet, so it also replaces the progress in the state.
+    VectorXd x_current = x_measured;
     if (path_.valid && !s_initialized_) {
         auto [s_proj, _, dist, ep_err] = path_.project(x_current.head<3>());
         s_runtime_ = s_proj;
         s_initialized_ = true;
+        x_current[16] = s_proj;
     }
 
     // 1. Shift trajectory (warm-start from previous solution)
@@ -580,19 +586,17 @@ ControlResultV2 SQPController::get_control_action(const VectorXd& x_current) {
     osqp_update_lin_cost(osqp_work_, q_qp_.data());
     osqp_update_bounds(osqp_work_, l_qp_.data(), u_qp_.data());
 
-    // Warm-start primal
-    if (has_warm_start_) {
-        // Build full warm-start vector from trajectory
-        VectorXd z_warm(n_vars_);
-        for (int k = 0; k <= N_; ++k) {
-            z_warm.segment(k * nx_, nx_) = x_traj_[k];
-        }
-        int u_base = (N_ + 1) * nx_;
-        for (int k = 0; k < N_; ++k) {
-            z_warm.segment(u_base + k * nu_, nu_) = u_traj_[k];
-        }
-        osqp_warm_start_x(osqp_work_, z_warm.data());
+    // Warm-start the primal. On the first call this is the current state held
+    // over the horizon, which is far closer to the answer than zero.
+    VectorXd z_warm(n_vars_);
+    for (int k = 0; k <= N_; ++k) {
+        z_warm.segment(k * nx_, nx_) = x_traj_[k];
     }
+    const int u_base = (N_ + 1) * nx_;
+    for (int k = 0; k < N_; ++k) {
+        z_warm.segment(u_base + k * nu_, nu_) = u_traj_[k];
+    }
+    osqp_warm_start_x(osqp_work_, z_warm.data());
     auto t5 = std::chrono::steady_clock::now();
 
     // 6. Solve

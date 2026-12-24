@@ -88,3 +88,11 @@ def test_smoothness_starts_from_the_applied_command():
     previous = np.full(6, 0.4)
     np.testing.assert_allclose(first_command(previous, True), previous, atol=0.15)
     assert np.max(first_command(previous, False)) < 0.15
+
+
+def test_first_solve_starts_from_the_nearest_path_point():
+    """A start part-way along the path must not steer back to the path start."""
+    controller, _ = _controller([(0.0, 0.0, 0.0), (10.0, 0.0, 0.0)])
+    _, info = controller.get_control_action(_state_at((6.0, 0.0, 0.0)))
+    assert info["solver_success"]
+    assert info["path_s"] == pytest.approx(6.0, abs=0.05)
