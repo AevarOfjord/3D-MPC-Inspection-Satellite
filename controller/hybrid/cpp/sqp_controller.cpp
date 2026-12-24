@@ -846,6 +846,11 @@ void SQPController::update_cost(const VectorXd& x_current) {
     }
     const double max_quat_step_rad = mode_ref_quat_max_step_rad();
 
+    // Terminal reference for the physical states. Without a path there is
+    // nothing to track, so hold the current pose at rest.
+    VectorXd x_terminal_ref = VectorXd::Zero(16);
+    x_terminal_ref.head<7>() = x_current.head<7>();
+
     int u_base = (N_ + 1) * nx_;
 
     // Build P and q from active weights
@@ -921,6 +926,11 @@ void SQPController::update_cost(const VectorXd& x_current) {
                 q_qp_[x_offset + i] = -2.0 * w_pos * p_ref[i];
             }
 
+            if (is_terminal) {
+                x_terminal_ref.head<3>() = p_ref;
+                x_terminal_ref.segment<3>(7) = active_path_speed_ * t_ref;
+            }
+
             // Linear s term: q_s = -2 * Q_s_anchor * s_ref
             q_qp_[x_offset + 16] = -2.0 * w_s * s_k;
 
@@ -952,6 +962,9 @@ void SQPController::update_cost(const VectorXd& x_current) {
                 }
                 ++quat_step_count;
                 q_prev_ref = q_ref;
+                if (is_terminal) {
+                    x_terminal_ref.segment<4>(3) = q_ref;
+                }
                 for (int i = 0; i < 4; ++i) {
                     q_qp_[x_offset + 3 + i] =
                         -2.0 * (scale * active_Q_attitude_ + params_.Q_quat_norm)
@@ -1035,9 +1048,13 @@ void SQPController::update_cost(const VectorXd& x_current) {
         if (control_step_counter_ % params_.dare_update_period_steps == 0) {
             dare_diag_ = compute_dare_terminal_diag(x_traj_.back().head(16));
         }
+        // The weight penalises (x_N - x_ref), so it needs the matching linear
+        // term. Without it the terminal state is pulled towards zero, which
+        // offsets the satellite towards the frame origin.
         int x_N_offset = N_ * nx_;
         for (int i = 0; i < 16; ++i) {
             P_qp_.coeffRef(x_N_offset + i, x_N_offset + i) += dare_diag_[i];
+            q_qp_[x_N_offset + i] -= dare_diag_[i] * x_terminal_ref[i];
         }
     }
 
