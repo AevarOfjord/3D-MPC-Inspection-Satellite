@@ -113,7 +113,10 @@ def _prompt_saved_mission_file() -> str | None:
 @app.command()
 def run(
     auto: bool = typer.Option(
-        False, "--auto", "-a", help="Run in auto mode with default parameters"
+        False,
+        "--auto",
+        "-a",
+        help="Run without prompts. Flies a short default path unless --mission is given.",
     ),
     duration: float | None = typer.Option(
         None, "--duration", "-d", help="Override max simulation time in seconds"
@@ -181,11 +184,9 @@ def run(
             console.print("[red]Mission cancelled.[/red]")
             raise typer.Exit()
 
-    if auto:
+    if auto and mission_file is None:
         _set_run_mission_env(None)
-        console.print(
-            "[yellow]Running in AUTO mode with default parameters...[/yellow]"
-        )
+        console.print("[yellow]Auto mode: flying the default path...[/yellow]")
         sim_start_pos = (1.0, 1.0, 0.0)
         sim_end_pos = (0.0, 0.0, 0.0)
         sim_start_angle = (0.0, 0.0, 0.0)
@@ -272,7 +273,7 @@ def run(
             )
 
     else:
-        console.print("[red]Mission file is required unless running with --auto.[/red]")
+        console.print("[red]No mission selected. Use --mission or --auto.[/red]")
         raise typer.Exit(code=1)
 
     # Validate configuration at startup

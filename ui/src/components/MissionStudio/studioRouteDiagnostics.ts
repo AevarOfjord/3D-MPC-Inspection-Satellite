@@ -193,12 +193,12 @@ export function getStudioRouteDiagnostics(
   if (invalidPathIds.length > 0) {
     detailLines.push(
       invalidPathIds.length === 1
-        ? `Generate waypoints for ${invalidPathIds[0]} before routing it.`
+        ? 'One path has no waypoints yet. Generate them before connecting it.'
         : `Generate waypoints for ${invalidPathIds.length} paths before routing them.`
     );
   }
   if (!routeStartsAtSatellite && validPathIds.length > 0) {
-    detailLines.push('Connect satellite:start to the first path or point.');
+    detailLines.push('Connect the satellite start to the first path or point.');
   }
   if (branchingSources.size > 0) {
     detailLines.push('Remove branching so each node has at most one outgoing connection.');
@@ -212,15 +212,15 @@ export function getStudioRouteDiagnostics(
   if (disconnectedPathIds.length > 0) {
     detailLines.push(
       disconnectedPathIds.length === 1
-        ? `Connect ${disconnectedPathIds[0]} into the continuous route.`
+        ? 'Connect the remaining path to the route.'
         : `Connect all ${disconnectedPathIds.length} remaining paths into one continuous route.`
     );
   }
   if (disconnectedWireIds.length > 0) {
     detailLines.push(
       disconnectedWireIds.length === 1
-        ? `Wire ${disconnectedWireIds[0]} is outside the executable route.`
-        : `${disconnectedWireIds.length} wires are outside the executable route.`
+        ? 'One connection is not part of the route.'
+        : `${disconnectedWireIds.length} connections are not part of the route.`
     );
   }
   if (unconnectedHoldIds.length > 0) {
@@ -228,6 +228,9 @@ export function getStudioRouteDiagnostics(
   }
   if (detailLines.length === 0 && executable) {
     detailLines.push('The authored route is continuous, executable, and ready for validation.');
+  }
+  if (detailLines.length === 0 && status === 'empty') {
+    detailLines.push('Use Create Path to add the first inspection path.');
   }
   if (detailLines.length === 0) {
     detailLines.push('Keep authoring the route until every path belongs to one continuous chain.');
@@ -271,7 +274,7 @@ export function canConnectStudioNodes(
     return { ok: false, reason: 'Choose a different endpoint.' };
   }
   if (targetNodeId === 'satellite:start') {
-    return { ok: false, reason: 'satellite:start cannot receive incoming connections.' };
+    return { ok: false, reason: 'The satellite start cannot be the end of a connection.' };
   }
 
   const outgoing = new Map<string, { to: string }>();

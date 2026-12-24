@@ -73,14 +73,14 @@ test('Studio flow: disconnected authoring fails locally before backend validatio
   await page.getByRole('button', { name: 'Add Path' }).click();
   await scanPathResponse;
   await expect(
-    page.getByText('Connect satellite:start to the first path or point.').first()
+    page.getByText('Connect the satellite start to the first path or point.').first()
   ).toBeVisible();
 
   await page.getByPlaceholder('Mission name...').fill('Studio E2E Mission');
   await expect(page.getByRole('button', { name: 'Validate' })).toBeDisabled();
   await expect.poll(() => validateCalls).toBe(0);
   await expect(
-    page.getByText('Connect satellite:start to the first path or point.').first()
+    page.getByText('Connect the satellite start to the first path or point.').first()
   ).toBeVisible();
 
   const elapsedMs = Date.now() - startMs;

@@ -74,7 +74,7 @@ test('Studio shell renders its authoring panels from a clean launch', async ({
   await page.goto('/');
   await page.getByRole('button', { name: 'STUDIO' }).click();
   await chooseEmptyScene(page);
-  await expect(page.getByText('Status')).toBeVisible();
+  await expect(page.getByText('Status', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Create Path' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Validate' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save Mission' })).toBeDisabled();

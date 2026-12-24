@@ -4,12 +4,13 @@ import asyncio
 import csv
 import json
 import logging
+import math
 import time
 from pathlib import Path
 
 import numpy as np
 from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from controller.shared.python.dashboard.models import ControlCommand, SpeedCommand
 from controller.shared.python.simulation.artifact_paths import (
@@ -20,6 +21,9 @@ from controller.shared.python.simulation.artifact_paths import (
 logger = logging.getLogger("dashboard")
 
 router = APIRouter()
+
+# Rows between angle-unwrapping and path updates when samples are skipped.
+UNWRAP_ROW_INTERVAL = 50
 
 # Resolved lazily on first use via set_dependencies()
 _sim_manager = None
@@ -111,10 +115,17 @@ async def list_simulations():
 
 
 @router.get("/simulations/{run_id}/telemetry")
-async def get_simulation_telemetry(
+def get_simulation_telemetry(
     run_id: str,
     stride: int = Query(1, ge=1, le=1000),
+    max_samples: int | None = Query(None, ge=1),
 ):
+    """Return playback samples, keeping every ``stride``-th row.
+
+    ``max_samples`` raises the stride as needed to stay under that many samples.
+    This is a plain ``def`` so FastAPI runs it off the event loop: long runs take
+    seconds to read, and the rest of the dashboard must keep responding.
+    """
     run_dir = _get_run_dir(run_id)
     physics_path = resolve_existing_artifact_path(run_dir, "physics_data.csv")
     if physics_path is None:
@@ -198,9 +209,14 @@ async def get_simulation_telemetry(
         return quat / norm
 
     try:
+        if max_samples is not None:
+            with physics_path.open("rb") as handle:
+                row_count = sum(1 for _ in handle) - 1
+            stride = max(stride, math.ceil(row_count / max_samples))
+
         with physics_path.open() as handle:
-            reader = csv.DictReader(handle)
-            fieldnames = reader.fieldnames or []
+            reader = csv.reader(handle)
+            fieldnames = next(reader, [])
             thruster_cols = [
                 name
                 for name in fieldnames
@@ -222,7 +238,13 @@ async def get_simulation_telemetry(
             last_curr_euler_deg: np.ndarray | None = None
             curr_euler_unwrapped_deg: np.ndarray | None = None
 
-            for idx, row in enumerate(reader):
+            for idx, values in enumerate(reader):
+                if idx % stride != 0 and idx % UNWRAP_ROW_INTERVAL != 0:
+                    continue
+                if len(values) != len(fieldnames):
+                    # A run that is still going can end in a half-written row.
+                    continue
+                row = dict(zip(fieldnames, values, strict=True))
                 ref_x = to_float(row.get("Reference_X"))
                 ref_y = to_float(row.get("Reference_Y"))
                 ref_z = to_float(row.get("Reference_Z"))
@@ -367,13 +389,15 @@ async def get_simulation_telemetry(
                 )
         if planned_path is None:
             planned_path = computed_path
-        return {
-            "run_id": run_id,
-            "telemetry": telemetry,
-            "planned_path": planned_path or [],
-            "planned_path_frame": planned_path_frame,
-            "frame_origin": frame_origin,
-        }
+        return JSONResponse(
+            {
+                "run_id": run_id,
+                "telemetry": telemetry,
+                "planned_path": planned_path or [],
+                "planned_path_frame": planned_path_frame,
+                "frame_origin": frame_origin,
+            }
+        )
     except Exception as e:
         logger.error(f"Error processing telemetry for {run_id}: {e}")
         raise HTTPException(status_code=500, detail="Error processing telemetry data")

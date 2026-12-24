@@ -9,11 +9,11 @@ interface PanelProps {
   children: ReactNode;
 }
 
-export function Panel({ title, subtitle, actions, className = '', bodyClassName = '', children }: PanelProps) {
+export function Panel({ title, subtitle, actions, className = '', bodyClassName = 'p-4', children }: PanelProps) {
   return (
-    <section className={`v4-panel overflow-hidden ${className}`}>
+    <section className={`v4-panel flex flex-col overflow-hidden ${className}`}>
       {title || actions ? (
-        <header className="px-4 py-3 border-b border-[color:var(--v4-border)]/80 bg-[color:var(--v4-surface-2)]/85 flex items-start justify-between gap-3">
+        <header className="shrink-0 px-4 py-3 border-b border-v4-border/80 bg-v4-surface-2/[0.85] flex items-start justify-between gap-3">
           <div>
             {title ? (
               <h3 className="text-sm font-semibold tracking-wide text-[color:var(--v4-text-1)]">{title}</h3>
@@ -25,7 +25,7 @@ export function Panel({ title, subtitle, actions, className = '', bodyClassName 
           {actions ? <div className="shrink-0">{actions}</div> : null}
         </header>
       ) : null}
-      <div className={`p-4 ${bodyClassName}`}>{children}</div>
+      <div className={bodyClassName}>{children}</div>
     </section>
   );
 }

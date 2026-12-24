@@ -67,8 +67,8 @@ export function StudioStatusStrip() {
     : validationReport
       ? 'bad'
       : 'neutral';
-  const saveTone =
-    diagnostics.executable && missionName.trim().length > 0 ? 'good' : 'warn';
+  const canSave =
+    diagnostics.executable && missionName.trim().length > 0 && validationReport?.valid === true;
 
   return (
     <div className="rounded-2xl border border-white/10 bg-slate-950/78 px-3 py-2 shadow-[0_10px_30px_rgba(2,6,23,0.45)] backdrop-blur-md">
@@ -126,11 +126,9 @@ export function StudioStatusStrip() {
         <StatusPill
           label="Save"
           value={
-            diagnostics.executable && missionName.trim().length > 0
-              ? 'Ready'
-              : 'Blocked'
+            canSave ? 'Ready' : 'Blocked'
           }
-          tone={saveTone}
+          tone={canSave ? 'good' : 'warn'}
         />
       </div>
     </div>

@@ -229,7 +229,7 @@ With realistic physics, `controller/shared/python/runtime/state_estimator.py` fi
 
 The filter only smooths what the MPC receives. Mission progress, completion checks and logs still use the true state. Set `physics.use_state_estimator` to `false` to feed raw measurements to the MPC.
 
-`physics.random_seed` (default `0`) makes runs repeatable, so controllers can be compared on the same noise. Set it to `null` for new values each run. `scripts/configs/thesis_fairness_baseline.json` turns all of these effects off.
+`physics.random_seed` (default `0`) makes runs repeatable, so controllers can be compared on the same noise. Set it to `null` for new values each run. `scripts/configs/sim_baseline.json` turns all of these effects off.
 
 ## 7. Stack Consistency
 

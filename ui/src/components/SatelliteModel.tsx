@@ -1,6 +1,6 @@
 import { useRef, useEffect } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { Text } from '@react-three/drei';
+import { AxisFaceLabels } from './viewport/AxisFaceLabels';
 
 import { DoubleSide, Group, Mesh } from 'three';
 import { telemetry } from '../services/telemetry';
@@ -82,42 +82,7 @@ export function SatelliteModel() {
       </mesh>
 
       {/* Face labels */}
-      <Text position={[0.155, 0, 0]} rotation={[0, Math.PI / 2, 0]} fontSize={0.055} color="#ffffff" anchorX="center" anchorY="middle">
-        +X
-      </Text>
-      <Text position={[-0.155, 0, 0]} rotation={[0, -Math.PI / 2, 0]} fontSize={0.055} color="#ffffff" anchorX="center" anchorY="middle">
-        -X
-      </Text>
-      <Text position={[0, 0.155, 0]} rotation={[-Math.PI / 2, 0, 0]} fontSize={0.055} color="#ffffff" anchorX="center" anchorY="middle">
-        +Y
-      </Text>
-      <Text position={[0, -0.155, 0]} rotation={[Math.PI / 2, 0, 0]} fontSize={0.055} color="#ffffff" anchorX="center" anchorY="middle">
-        -Y
-      </Text>
-      <Text position={[0, 0, 0.155]} fontSize={0.055} color="#ffffff" anchorX="center" anchorY="middle">
-        +Z
-      </Text>
-      <Text position={[0, 0, -0.155]} rotation={[0, Math.PI, 0]} fontSize={0.055} color="#ffffff" anchorX="center" anchorY="middle">
-        -Z
-      </Text>
-
-      {/* Solar Panel Left - REMOVED */}
-      {/* <mesh position={[-0.35, 0, 0]} castShadow receiveShadow>
-        <boxGeometry args={[0.4, 0.25, 0.02]} />
-        <meshStandardMaterial color="#1a237e" metalness={0.5} roughness={0.1} />
-      </mesh> */}
-
-      {/* Solar Panel Right - REMOVED */}
-      {/* <mesh position={[0.35, 0, 0]} castShadow receiveShadow>
-        <boxGeometry args={[0.4, 0.25, 0.02]} />
-        <meshStandardMaterial color="#1a237e" metalness={0.5} roughness={0.1} />
-      </mesh> */}
-
-      {/* Sensor/Antenna Top (+Z) - REMOVED */}
-      {/* <mesh position={[0, 0, 0.2]} rotation={[Math.PI / 2, 0, 0]}>
-         <cylinderGeometry args={[0.02, 0.02, 0.2, 8]} />
-         <meshStandardMaterial color="#aaaaaa" metalness={0.9} roughness={0.1} />
-      </mesh> */}
+      <AxisFaceLabels />
 
       {/* Thruster Plumes */}
       {THRUSTER_CONFIG.map((cfg, i) => (
@@ -134,7 +99,6 @@ export function SatelliteModel() {
           </mesh>
       ))}
 
-      {/* Body axes removed for scale realism */}
     </group>
   );
 }

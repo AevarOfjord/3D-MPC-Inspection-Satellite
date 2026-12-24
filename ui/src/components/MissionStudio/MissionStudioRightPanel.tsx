@@ -421,14 +421,14 @@ export function MissionStudioRightPanel() {
               className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-xs text-slate-200"
             >
               <span className="font-semibold">
-                Route Issues {routeIssueCount > 0 ? `(${routeIssueCount})` : '(0)'}
+                Route Issues ({routeIssueCount})
               </span>
               {issuesExpanded ? <ChevronUp size={14} className="text-slate-400" /> : <ChevronDown size={14} className="text-slate-400" />}
             </button>
             {issuesExpanded ? (
               <div className="border-t border-slate-800 px-3 py-2">
-                {routeDiagnostics.detailLines.length === 0 ? (
-                  <div className="text-xs text-slate-400">No route issues are currently surfaced.</div>
+                {routeIssueCount === 0 ? (
+                  <div className="text-xs text-slate-400">No route issues.</div>
                 ) : (
                   <div className="flex flex-col gap-1.5">
                     {routeDiagnostics.detailLines.map((line, index) => (
@@ -450,7 +450,7 @@ export function MissionStudioRightPanel() {
                 className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-xs text-slate-200"
               >
                 <span className="font-semibold">
-                  Validation Issues {validationIssueCount > 0 ? `(${validationIssueCount})` : '(0)'}
+                  Validation Issues ({validationIssueCount})
                 </span>
                 {validationIssuesExpanded ? (
                   <ChevronUp size={14} className="text-slate-400" />
@@ -461,7 +461,7 @@ export function MissionStudioRightPanel() {
               {validationIssuesExpanded ? (
                 <div className="border-t border-slate-800 px-3 py-2">
                   {validationIssueCount === 0 ? (
-                    <div className="text-xs text-emerald-300">No backend validation issues are currently reported.</div>
+                    <div className="text-xs text-emerald-300">No validation issues.</div>
                   ) : (
                     <div className="flex flex-col gap-2">
                       {validationReport.issues.map((issue, index) => {
