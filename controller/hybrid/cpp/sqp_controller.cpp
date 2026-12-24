@@ -584,8 +584,6 @@ ControlResultV2 SQPController::get_control_action(const VectorXd& x_measured) {
     osqp_update_P_A(osqp_work_,
                     P_data_.data(), OSQP_NULL, static_cast<c_int>(P_data_.size()),
                     A_data_.data(), OSQP_NULL, static_cast<c_int>(A_data_.size()));
-    osqp_update_lin_cost(osqp_work_, q_qp_.data());
-    osqp_update_bounds(osqp_work_, l_qp_.data(), u_qp_.data());
 
     // Warm-start the primal. On the first call this is the current state held
     // over the horizon, which is far closer to the answer than zero.
@@ -597,6 +595,23 @@ ControlResultV2 SQPController::get_control_action(const VectorXd& x_measured) {
     for (int k = 0; k < N_; ++k) {
         z_warm.segment(u_base + k * nu_, nu_) = u_traj_[k];
     }
+
+    // Solve for z - z_origin, with positions and s measured from the current
+    // state. OSQP's relative tolerance scales with the size of the terms, so in
+    // absolute coordinates the plan gets less accurate far from the frame origin.
+    VectorXd z_origin = VectorXd::Zero(n_vars_);
+    for (int k = 0; k <= N_; ++k) {
+        z_origin.segment<3>(k * nx_) = x_current.head<3>();
+        z_origin[k * nx_ + 16] = x_current[16];
+    }
+    const VectorXd q_shifted =
+        q_qp_ + P_qp_.selfadjointView<Eigen::Upper>() * z_origin;
+    const VectorXd row_origin = A_qp_ * z_origin;
+    const VectorXd l_shifted = l_qp_ - row_origin;
+    const VectorXd u_shifted = u_qp_ - row_origin;
+    osqp_update_lin_cost(osqp_work_, q_shifted.data());
+    osqp_update_bounds(osqp_work_, l_shifted.data(), u_shifted.data());
+    z_warm -= z_origin;
     osqp_warm_start_x(osqp_work_, z_warm.data());
     auto t5 = std::chrono::steady_clock::now();
 
@@ -609,14 +624,17 @@ ControlResultV2 SQPController::get_control_action(const VectorXd& x_measured) {
                           osqp_work_->info->status_val == 2);   // SOLVED_INACCURATE
 
     if (solve_success) {
-        extract_solution(osqp_work_->solution->x);
+        const VectorXd z_solution =
+            Eigen::Map<const VectorXd>(osqp_work_->solution->x, n_vars_) + z_origin;
+        extract_solution(z_solution.data());
 
         // Update result
         result.u = u_traj_[0];
         result.status = 1;
         result.solver_status = static_cast<int>(osqp_work_->info->status_val);
         result.iterations = static_cast<int>(osqp_work_->info->iter);
-        result.objective = static_cast<double>(osqp_work_->info->obj_val);
+        result.objective = static_cast<double>(osqp_work_->info->obj_val)
+            + 0.5 * z_origin.dot(q_qp_ + q_shifted);
         result.sqp_iterations = 1;
 
         // Update path tracking

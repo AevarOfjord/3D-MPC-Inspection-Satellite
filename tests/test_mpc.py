@@ -115,8 +115,8 @@ class TestMPCController:
         controller.set_runtime_mode("RECOVER")
         assert controller._runtime_mode == "RECOVER"
 
-    def test_terminal_position_weight_increases_endpoint_correction(self):
-        """Higher Q_terminal_pos should increase corrective effort in SETTLE near endpoint."""
+    def test_terminal_position_weight_changes_endpoint_correction(self):
+        """Q_terminal_pos should affect the correction in SETTLE near the endpoint."""
         cfg_zero = SimulationConfig.create_with_overrides(
             {"mpc": {"Q_terminal_pos": 0.0}}
         )
@@ -135,7 +135,8 @@ class TestMPCController:
 
         x_current = np.zeros(16)
         x_current[3] = 1.0
-        x_current[0] = 9.7  # retain endpoint position offset
+        # Close enough that the thruster is not saturated, which would hide the weight.
+        x_current[0] = 9.9
 
         u_zero, info_zero = ctrl_zero.get_control_action(x_current)
         u_high, info_high = ctrl_high.get_control_action(x_current)

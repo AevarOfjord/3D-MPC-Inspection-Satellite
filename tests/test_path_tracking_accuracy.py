@@ -66,6 +66,29 @@ def test_no_thrust_at_rest_on_the_path_end(offset):
     assert np.max(thrusters) < 0.01
 
 
+def test_plan_does_not_depend_on_distance_from_the_origin():
+    """The solver must be as accurate far from the frame origin as next to it."""
+    first_controls = []
+    for offset in (0.0, 50.0):
+        start = np.array([0.0, offset, 0.0])
+        controller, _ = _controller([tuple(start), tuple(start + [3.0, 0.0, 0.0])])
+        u, info = controller.get_control_action(_state_at(start))
+        assert info["solver_success"]
+        first_controls.append(u)
+    np.testing.assert_allclose(first_controls[0], first_controls[1], atol=0.02)
+
+
+def test_first_solves_are_cheap():
+    """A cold start must fit in the time limit on slower machines too."""
+    controller, _ = _controller([(0.0, 0.0, 0.0), (3.0, 0.0, 0.0)])
+    iterations = []
+    for _ in range(3):
+        _, info = controller.get_control_action(_state_at((0.0, 0.0, 0.0)))
+        assert info["solver_success"]
+        iterations.append(info["iterations"])
+    assert max(iterations) <= 150
+
+
 def test_reference_waits_for_the_satellite():
     """From rest, the reference must not run ahead of what the thrusters can do."""
     controller, cfg = _controller([(0.0, 0.0, 0.0), (3.0, 0.0, 0.0)])

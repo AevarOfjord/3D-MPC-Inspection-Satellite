@@ -37,9 +37,10 @@ logger = logging.getLogger(__name__)
 # OSQP solver defaults
 # --------------------------------------------------------------------------
 _OSQP_MAX_ITER_DEFAULT: int = 4000
-# Looser values stop before the plan has converged, which shows up as a wandering
-# throttle. With warm starts most steps still finish at the first check.
-_OSQP_EPS_DEFAULT: float = 1e-5
+# 5e-3 stops before the plan has converged, which shows up as a wandering throttle.
+# 1e-5 flies no better than this and needs up to four times the iterations on the
+# first two steps, which can run into the time limit.
+_OSQP_EPS_DEFAULT: float = 3e-4
 
 # --------------------------------------------------------------------------
 # C++ backend import
