@@ -3,13 +3,6 @@ data/simulation_data/
 data/dashboard/
 data/linearized/
 data/thruster_data/
-Data/simulation_data/
-Data/dashboard/
-Data/linearized/
-Data/thruster_data/
-Data/Simulation/
-Data/Dashboard/
-src/Data/
 logs/
 *.log
 tmp/
@@ -74,13 +67,9 @@ firebase-debug.log
 
 # Node
 node_modules/
-ui/node_modules/
 ui/npm_cache/
 ui/dist/
 ui/test-results/
-ui/public/model_files/**/*.obj
-ui/public/model_files/**/*.mtl
-ui/public/model_files/**/*.usdz
 
 # Docker
 .dockerignore
@@ -89,9 +78,6 @@ ui/public/model_files/**/*.usdz
 docs/_build/
 docs/_static/
 site/
-src/python/cpp/*.so
-src/python/cpp/*.pyd
-src/python/cpp/*.dylib
 
 # Ignore oversized mission artifacts that are kept out-of-repo
 missions/ISS-FullScan.json

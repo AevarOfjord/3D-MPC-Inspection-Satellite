@@ -664,7 +664,7 @@ export function MPCSettingsView({ onDirtyChange }: MPCSettingsViewProps) {
     }
     setSuccessMsg(
       nextSource === DEFAULT_EDITOR_SOURCE
-        ? 'Editing immutable Default config. Save as a preset to use your changes.'
+        ? 'Default cannot be changed. Save your edits as a preset to use them.'
         : `Editing preset "${nextSource}".`
     );
     setTimeout(() => setSuccessMsg(null), 2000);
@@ -723,7 +723,7 @@ export function MPCSettingsView({ onDirtyChange }: MPCSettingsViewProps) {
   const editorSourceLabel = isPresetSource ? editorSource : 'Default';
   const settingsSubtitle =
     settingsSection === 'mpc'
-      ? 'Edit immutable defaults locally, then save or update named presets for Runner.'
+      ? 'Edit the settings, then save them as a named preset for Runner.'
       : 'Manage readiness checks, runner utilities, packaging, and workspace import/export.';
   const scopeSubtitle =
     mpcScope === 'shared'
@@ -1177,7 +1177,7 @@ export function MPCSettingsView({ onDirtyChange }: MPCSettingsViewProps) {
                       System Readiness
                     </h3>
                     <p className="mt-1 text-xs text-slate-400">
-                      Verifies this machine can run from web interface without rebuild.
+                      Checks that this computer can run simulations from the web app.
                     </p>
                   </div>
                   <button

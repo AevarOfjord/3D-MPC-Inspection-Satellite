@@ -103,7 +103,6 @@ export function ControllerActuatorPanel() {
     completion_gate = null,
     solver_health = null,
     pointing_status = null,
-    controller_core = 'v6',
   } = data;
 
   const angErrorDeg = ang_error * (180 / Math.PI);
@@ -134,10 +133,6 @@ export function ControllerActuatorPanel() {
         <div className="flex justify-between items-center">
           <span className="text-slate-400 font-bold text-[10px]">MODE</span>
           <ModeBadge label={modeLabel} />
-        </div>
-        <div className="flex justify-between">
-          <span className="text-slate-400 font-bold text-[10px]">CORE</span>
-          <span className="text-indigo-300">{String(controller_core).toUpperCase()}</span>
         </div>
         <div className="flex justify-between">
           <span className="text-slate-400 font-bold text-[10px]">MODE TIME</span>

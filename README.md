@@ -33,9 +33,11 @@ Overview of the Viewer workspace and mission playback controls:
 
 ### Requirements
 
-- Python 3.11
+- Python 3.11 (exactly; 3.12 is not supported)
 - Node.js 20+
-- CMake + Ninja for the C++ extension builds
+- CMake 3.20+ and a C++ compiler. `make install` gets Ninja for you.
+
+FFmpeg is optional. If it is not on your PATH, the copy that comes with the Python packages is used for run videos.
 
 ### Recommended first run
 
@@ -45,17 +47,37 @@ make ui-build
 make run-app
 ```
 
-Open `http://127.0.0.1:8000`.
+Open `http://127.0.0.1:8000`. The install takes about a minute, mostly for the C++ build, and the app works offline once it is built.
+
+### Fly your first mission
+
+1. Open the **Runner** tab, pick `StraightLine`, and press **Run**. The console shows the simulation as it runs, and it takes under a minute.
+2. Open the **Viewer** tab and select the run to play it back with its telemetry.
+3. Open the **Data** tab to browse the plots, CSV files, and reports that the run saved.
+
+`Starlink-Scan` and `Starlink-FullScan` are the inspection showcases. They cover more than ten minutes of simulated time, so they take longer.
+
+### From the command line
+
+```bash
+.venv311/bin/python -m controller.cli run -m missions/StraightLine.json
+```
+
+Add `--auto` to skip all prompts. Without `--mission` it flies a short default path. `--help` lists the other options. Results go to `data/simulation_data/`, the same folder the app reads.
 
 ### Useful commands
 
 ```bash
 make run          # backend + frontend dev servers
 make run-app      # backend serving prebuilt ui/dist
+make stop         # stop the servers
 make sim          # interactive CLI simulation run
 make sweep        # 10x10 dt/horizon MPC sweep with saved winners
 make test         # backend pytest suite
+make test-ui      # frontend unit tests
+make test-ui-e2e  # frontend browser tests
 make lint         # backend + frontend + docs checks
+make help         # everything else, including packaging
 ```
 
 ## Project Highlights
@@ -103,7 +125,7 @@ Future work is aimed at extending the inspection problem from stationary targets
 - [ARCHITECTURE.md](ARCHITECTURE.md)
 - [PHYSICS-ENGINE.md](PHYSICS-ENGINE.md)
 - [MATH/README.md](MATH/README.md)
-- [docs/github-launch-checklist.md](docs/github-launch-checklist.md)
+- [docs/MIGRATION.md](docs/MIGRATION.md) for old and new mission API endpoints
 
 ## Contributing & Policies
 

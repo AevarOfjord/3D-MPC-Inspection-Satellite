@@ -39,9 +39,9 @@ export const simulationsApi = {
       return response.json();
     }
   },
-  loadTelemetry: async (runId: string, stride: number): Promise<SimulationTelemetryResponse> => {
+  loadTelemetry: async (runId: string, maxSamples: number): Promise<SimulationTelemetryResponse> => {
     const response = await fetch(
-      `${API_BASE_URL}/simulations/${encodeURIComponent(runId)}/telemetry?stride=${stride}`
+      `${API_BASE_URL}/simulations/${encodeURIComponent(runId)}/telemetry?max_samples=${maxSamples}`
     );
     if (!response.ok) {
       throw new Error('Failed to load telemetry');

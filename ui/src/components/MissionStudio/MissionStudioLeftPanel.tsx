@@ -252,7 +252,7 @@ export function MissionStudioLeftPanel() {
                 ? 'Insert guide points to bend transfers between paths.'
                 : activeTool === 'edit'
                   ? 'Refine the selected path or wire. Stretch, add, delete, or resample locally.'
-                  : 'Pick the next authoring task. Studio now exposes route health continuously while you work.';
+                  : 'Pick a tool below. The status panel shows what the route still needs.';
 
   return (
     <div className="flex flex-col gap-0">
@@ -262,7 +262,7 @@ export function MissionStudioLeftPanel() {
           <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">
             Current Task
           </div>
-          <div className="mt-1 text-sm font-semibold text-slate-100">
+          <div className="mt-1 text-sm font-semibold capitalize text-slate-100">
             {activeTool ? activeTool.replace('_', ' ') : 'Choose a tool'}
           </div>
           <div className="mt-2 text-[11px] leading-5 text-slate-300">

@@ -12,7 +12,7 @@ Usage:
 from __future__ import annotations
 
 import os
-import platform
+import shutil
 from dataclasses import dataclass
 
 import numpy as np
@@ -46,18 +46,20 @@ HEADLESS_MODE: bool = os.environ.get("SATELLITE_HEADLESS", "1").lower() in (
 
 
 # ============================================================================
-# FFmpeg Paths (platform-specific)
+# FFmpeg path
 # ============================================================================
 
 
 def _detect_ffmpeg_path() -> str:
-    """Auto-detect FFmpeg path for the current platform."""
-    sys_platform = platform.system()
-    if sys_platform == "Windows":
-        return r"C:\Program Files\ffmpeg\bin\ffmpeg.exe"
-    elif sys_platform == "Darwin":
-        return "/opt/homebrew/bin/ffmpeg"
-    else:
+    """Find FFmpeg on PATH, falling back to the copy bundled with imageio-ffmpeg."""
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    try:
+        import imageio_ffmpeg
+
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except (ImportError, RuntimeError):
         return "ffmpeg"
 
 
@@ -65,7 +67,7 @@ def _detect_ffmpeg_path() -> str:
 class _FFmpegConstants:
     """Read-only FFmpeg path constants."""
 
-    FFMPEG_PATH: str = _detect_ffmpeg_path()  # absolute path or bare "ffmpeg" on Linux
+    FFMPEG_PATH: str = _detect_ffmpeg_path()
 
 
 FFmpegConstants = _FFmpegConstants()

@@ -13,7 +13,7 @@ import {
   type RecordingFormat,
 } from '../utils/viewerRecording';
 
-const MAX_PLAYBACK_SAMPLES = 1000000;
+const MAX_PLAYBACK_SAMPLES = 30000;
 const RUN_LIST_REFRESH_MS = 5000;
 const RECORDING_FPS = 30;
 
@@ -343,11 +343,7 @@ export function PlaybackSelector() {
 
     setLoading(true);
     try {
-      const run = runs.find((r) => r.id === value);
-      const steps = run?.steps ?? 0;
-      const stride = steps > MAX_PLAYBACK_SAMPLES ? Math.ceil(steps / MAX_PLAYBACK_SAMPLES) : 1;
-
-      const response = await simulationsApi.loadTelemetry(value, stride);
+      const response = await simulationsApi.loadTelemetry(value, MAX_PLAYBACK_SAMPLES);
       const plannedPath = response.planned_path;
       const normalized = response.telemetry.map((sample, idx) => {
         const withPath =

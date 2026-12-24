@@ -57,6 +57,10 @@ _MPC_CORE_FIELDS = frozenset(MPCCoreParams.model_fields.keys())
 _MPC_RUNTIME_FIELDS = frozenset(MPCParams.model_fields.keys())
 
 
+class SimulationAlreadyRunningError(RuntimeError):
+    """A run was requested while another one is in progress."""
+
+
 class RunnerManager:
     """
     Manages the execution of the simulation command and streams output
@@ -783,11 +787,17 @@ class RunnerManager:
         for conn in to_remove:
             self.disconnect(conn)
 
-    async def start_simulation(self, mission_name: str | None = None):
-        """Start the simulation process."""
+    async def start_simulation(self, mission_name: str | None = None) -> None:
+        """Start the simulation process.
+
+        Raises:
+            SimulationAlreadyRunningError: a run is still in progress.
+            FileNotFoundError: the mission does not exist.
+            RuntimeError: the process could not be started.
+        """
         if self.process and self.process.returncode is None:
             await self._broadcast("\n>>> Simulator is already running.\n")
-            return
+            raise SimulationAlreadyRunningError("A simulation is already running.")
 
         self._log_history.clear()
         self._current_run_dir = None
@@ -811,7 +821,11 @@ class RunnerManager:
                 await self._broadcast(
                     f">>> Error resolving mission '{mission_name}': {e}\n"
                 )
-                return
+                raise FileNotFoundError(f"Mission not found: {mission_name}") from e
+
+        else:
+            # Without a mission the CLI would wait for someone to pick one.
+            cmd_args.append("--auto")
 
         # Inject custom config if present
         if self._custom_config:
@@ -870,7 +884,9 @@ class RunnerManager:
             project_root = str(PROJECT_ROOT)
             if project_root not in python_path:
                 env["PYTHONPATH"] = (
-                    f"{project_root}:{python_path}" if python_path else project_root
+                    f"{project_root}{os.pathsep}{python_path}"
+                    if python_path
+                    else project_root
                 )
             # Ensure terminal-color escape codes are disabled in streamed runner logs.
             env["NO_COLOR"] = "1"
@@ -931,13 +947,11 @@ class RunnerManager:
         except Exception as e:
             logger.error(f"Failed to start simulation: {e}")
             await self._broadcast(f"\n>>> Error starting simulation: {e}\n")
+            if self.process and self.process.returncode is None:
+                self.process.kill()
             self.process = None
-            if self._temp_config_path and os.path.exists(self._temp_config_path):
-                try:
-                    os.unlink(self._temp_config_path)
-                except OSError:
-                    pass
-            self._temp_config_path = None
+            self._remove_temp_config()
+            raise RuntimeError(f"Could not start the simulation: {e}") from e
 
     async def stop_simulation(self):
         """Stop the currently running simulation."""
@@ -960,7 +974,10 @@ class RunnerManager:
         else:
             await self._broadcast("\n>>> No simulation is running to stop.\n")
 
-        # Cleanup temp file if it exists
+        self._remove_temp_config()
+
+    def _remove_temp_config(self) -> None:
+        """Delete the config file written for the current run, if any."""
         if self._temp_config_path and os.path.exists(self._temp_config_path):
             try:
                 os.unlink(self._temp_config_path)
@@ -968,7 +985,7 @@ class RunnerManager:
                 pass
         self._temp_config_path = None
 
-    async def _monitor_stream(self, stream: asyncio.StreamReader, stream_name: str):
+    async def _monitor_stream(self, stream: asyncio.StreamReader):
         """Read lines from a stream and broadcast them."""
         # Note: We need to be careful not to block
         while True:
@@ -988,6 +1005,7 @@ class RunnerManager:
         """Wait for the process to finish and broadcast the result."""
         if self.process:
             return_code = await self.process.wait()
+            self._remove_temp_config()
             self._finalize_run_status_from_process_exit(return_code)
             await self._broadcast(
                 f"\n>>> Simulation finished with return code {return_code}.\n"

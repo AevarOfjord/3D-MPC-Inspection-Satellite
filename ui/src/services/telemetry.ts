@@ -68,7 +68,6 @@ export interface TelemetryData {
     object_visible_side?: '+Y' | '-Y' | null;
     pointing_guardrail_reason?: string | null;
   } | null;
-  controller_core?: string;
   controller_profile?: string;
   linearization_mode?: string;
 }

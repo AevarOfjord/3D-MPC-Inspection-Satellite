@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import sys
+from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -36,6 +37,7 @@ from controller.configs.paths import (
 )
 from controller.shared.python.dashboard.runner_manager import (
     RunnerManager,
+    SimulationAlreadyRunningError,
 )
 from controller.shared.python.mission.repository import (
     MISSIONS_DIR,
@@ -287,7 +289,14 @@ async def start_simulation(request: StartSimulationRequest | None = None):
     """Start the simulation process."""
     manager = get_runner_manager()
     mission_name = request.mission_name if request else None
-    await manager.start_simulation(mission_name)
+    try:
+        await manager.start_simulation(mission_name)
+    except SimulationAlreadyRunningError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
     return {"status": "started", "mission": mission_name}
 
 
@@ -757,7 +766,6 @@ def get_system_status():
 @router.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
     """WebSocket endpoint for log streaming."""
-    print("DEBUG: WebSocket connection attempt at /runner/ws")
     manager = get_runner_manager()
     await manager.connect(websocket)
     try:
@@ -768,7 +776,9 @@ async def websocket_endpoint(websocket: WebSocket):
             data = await websocket.receive_text()
             # Optional: handle commands from WS too
             if data == "start":
-                await manager.start_simulation()
+                # The manager reports a failed start to every client's console.
+                with suppress(RuntimeError):
+                    await manager.start_simulation()
             elif data == "stop":
                 await manager.stop_simulation()
     except WebSocketDisconnect:

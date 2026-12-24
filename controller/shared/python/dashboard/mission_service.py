@@ -46,7 +46,7 @@ from controller.shared.python.mission.runtime_loader import (
 )
 
 DRAFTS_DIR = DASHBOARD_DATA_ROOT / "mission_drafts"
-MIGRATION_DOC_LINK = "https://github.com/AevarOfjord/Satellite_3D_PWM-Continuous_Thrusters_ReactionWheel/blob/main/docs/MIGRATION.md"
+MIGRATION_DOC_LINK = "https://github.com/AevarOfjord/3D-MPC-Inspection-Satellite/blob/main/docs/MIGRATION.md"
 LEGACY_SUNSET_HTTP = "Mon, 18 May 2026 00:00:00 GMT"
 LEGACY_DEPRECATION_HEADERS: dict[str, str] = {
     "Deprecation": "true",

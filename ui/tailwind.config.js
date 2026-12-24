@@ -1,3 +1,9 @@
+// Colours from src/styles/tokens.css that also accept an opacity, such as
+// `border-v4-border/80`. Tailwind drops the opacity form of
+// `border-[color:var(--v4-border)]`, which leaves a white border.
+const token = (name) =>
+  `color-mix(in srgb, var(--v4-${name}) calc(<alpha-value> * 100%), transparent)`;
+
 /** @type {import('tailwindcss').Config} */
 export default {
   content: ["./index.html", "./src/**/*.{js,ts,jsx,tsx}"],
@@ -19,6 +25,11 @@ export default {
           200: '#E2E8F0',
           100: '#F1F5F9',
           50:  '#F8FAFC',
+        },
+        v4: {
+          border: token('border'),
+          'surface-1': token('surface-1'),
+          'surface-2': token('surface-2'),
         },
         accent: {
           cyan: '#06b6d4',
