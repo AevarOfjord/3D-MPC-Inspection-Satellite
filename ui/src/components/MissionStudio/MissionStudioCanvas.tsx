@@ -137,8 +137,9 @@ function SceneContents({ onModelError }: { onModelError: () => void }) {
 
   return (
     <>
-      <ambientLight intensity={0.6} />
-      <directionalLight position={[10, 20, 10]} intensity={1.2} />
+      <ambientLight intensity={1.15} />
+      <directionalLight position={[10, 20, 10]} intensity={1.8} />
+      <hemisphereLight args={['#c4d2ff', '#1b2333', 0.5]} />
 
       <StudioGrid />
 

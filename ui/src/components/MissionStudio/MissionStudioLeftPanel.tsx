@@ -262,7 +262,7 @@ export function MissionStudioLeftPanel() {
           <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">
             Current Task
           </div>
-          <div className="mt-1 text-sm font-semibold text-slate-100">
+          <div className="mt-1 text-sm font-semibold capitalize text-slate-100">
             {activeTool ? activeTool.replace('_', ' ') : 'Choose a tool'}
           </div>
           <div className="mt-2 text-[11px] leading-5 text-slate-300">

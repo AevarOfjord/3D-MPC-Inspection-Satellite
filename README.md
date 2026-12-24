@@ -55,7 +55,7 @@ Open `http://127.0.0.1:8000`. The install takes about a minute, mostly for the C
 2. Open the **Viewer** tab and select the run to play it back with its telemetry.
 3. Open the **Data** tab to browse the plots, CSV files, and reports that the run saved.
 
-`Starlink` and `Starlink-FullScan` are the inspection showcases. They cover more than ten minutes of simulated time, so they take longer.
+`Starlink-Scan` and `Starlink-FullScan` are the inspection showcases. They cover more than ten minutes of simulated time, so they take longer.
 
 ### From the command line
 
