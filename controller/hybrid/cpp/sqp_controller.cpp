@@ -309,7 +309,8 @@ void SQPController::setup_osqp() {
     // OSQP's default picks this interval from the measured setup time, which
     // makes the solution depend on how fast the computer is.
     osqp_settings_->adaptive_rho_interval = 25;
-    osqp_settings_->polish = 1;
+    // Polishing needs an extra factorisation and changes nothing at this tolerance.
+    osqp_settings_->polish = 0;
     osqp_settings_->verbose = params_.verbose ? 1 : 0;
     osqp_settings_->scaled_termination = 1;
     osqp_settings_->sigma = 1e-4;  // regularisation for PSD enforcement (increased for conditioning)
