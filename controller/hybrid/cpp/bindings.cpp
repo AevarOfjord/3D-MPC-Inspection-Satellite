@@ -178,6 +178,9 @@ PYBIND11_MODULE(_cpp_mpc, m) {
         .def("get_reference_at_s", &SQPController::get_reference_at_s,
              py::arg("s_query"), py::arg("q_current"))
         // Python-side CasADi linearisation injection
+        .def("set_dynamics_sparsity", &SQPController::set_dynamics_sparsity,
+             py::arg("A_mask"), py::arg("B_mask"),
+             "Mark which entries of A and B can be non-zero.")
         .def("set_stage_linearisation", &SQPController::set_stage_linearisation,
              py::arg("k"), py::arg("A"), py::arg("B"), py::arg("d"),
              "Set linearisation data for horizon stage k.")

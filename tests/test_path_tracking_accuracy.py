@@ -78,6 +78,23 @@ def test_plan_does_not_depend_on_distance_from_the_origin():
     np.testing.assert_allclose(first_controls[0], first_controls[1], atol=0.02)
 
 
+def test_leaving_out_zero_dynamics_entries_does_not_change_the_control():
+    """The sparse problem must be the same problem as the dense one."""
+    state = _state_at((0.0, 0.05, -0.03))
+    state[7:13] = [0.02, 0.01, -0.01, 0.01, -0.02, 0.005]
+    path = [(0.0, 0.0, 0.0), (3.0, 0.0, 0.0)]
+    sparse, _ = _controller(path)
+    dense, _ = _controller(path)
+    dense._cpp.set_dynamics_sparsity(
+        np.ones((17, 17), dtype=bool), np.ones((17, 10), dtype=bool)
+    )
+    for _ in range(3):
+        u_sparse, info_sparse = sparse.get_control_action(state)
+        u_dense, info_dense = dense.get_control_action(state)
+        assert info_sparse["solver_success"] and info_dense["solver_success"]
+    np.testing.assert_allclose(u_sparse, u_dense, atol=0.02)
+
+
 def test_first_solves_are_cheap():
     """A cold start must fit in the time limit on slower machines too."""
     controller, _ = _controller([(0.0, 0.0, 0.0), (3.0, 0.0, 0.0)])

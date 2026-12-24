@@ -303,6 +303,12 @@ class MPCController(Controller):
                     num_rw=self.num_rw_axes,
                 )
                 self._f_and_jacs = self._dynamics.f_and_jacs
+                self._cpp.set_dynamics_sparsity(
+                    *(
+                        np.array(self._f_and_jacs.sparsity_out(i), dtype=float) != 0
+                        for i in (1, 2)
+                    )
+                )
                 logger.info("CasADi dynamics evaluator initialised.")
             except Exception:
                 logger.warning(

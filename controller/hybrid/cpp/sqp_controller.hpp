@@ -47,6 +47,8 @@ class ConstraintBuilder;
  */
 class SQPController {
 public:
+    using MatrixXb = Eigen::Matrix<bool, Eigen::Dynamic, Eigen::Dynamic>;
+
     /**
      * @brief Construct SQP controller.
      *
@@ -104,6 +106,15 @@ public:
     ) const;
 
     // ----- Python-side linearisation data injection ----------------------
+
+    /**
+     * @brief Leave out dynamics entries that are always zero.
+     *
+     * A true entry marks a coefficient that can be non-zero. The pattern has to
+     * hold for every state, so take it from the symbolic Jacobians. The default
+     * is dense. A smaller matrix makes each solve faster.
+     */
+    void set_dynamics_sparsity(const MatrixXb& A_mask, const MatrixXb& B_mask);
 
     /**
      * @brief Set linearised dynamics for horizon stage k.
@@ -179,6 +190,8 @@ private:
     std::vector<VectorXd> u_traj_;  // (N) control trajectory
 
     // ----- Linearisation data (per-stage) --------------------------------
+    MatrixXb A_mask_;                 // entries of A_k that can be non-zero
+    MatrixXb B_mask_;                 // entries of B_k that can be non-zero
     std::vector<MatrixXd> A_stages_;  // A_k for k=0..N-1
     std::vector<MatrixXd> B_stages_;  // B_k for k=0..N-1
     std::vector<VectorXd> d_stages_;  // affine d_k for k=0..N-1

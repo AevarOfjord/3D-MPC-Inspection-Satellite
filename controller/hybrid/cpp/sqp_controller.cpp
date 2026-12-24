@@ -19,6 +19,7 @@
 #include <cmath>
 #include <iostream>
 #include <numeric>
+#include <stdexcept>
 
 namespace satellite_control {
 namespace v2 {
@@ -47,6 +48,8 @@ SQPController::SQPController(
     // Allocate linearisation storage
     A_stages_.resize(N_, MatrixXd::Zero(nx_, nx_));
     B_stages_.resize(N_, MatrixXd::Zero(nx_, nu_));
+    A_mask_ = MatrixXb::Constant(nx_, nx_, true);
+    B_mask_ = MatrixXb::Constant(nx_, nu_, true);
     d_stages_.resize(N_, VectorXd::Zero(nx_));
 
     // DARE terminal
@@ -226,14 +229,14 @@ void SQPController::build_A_structure() {
             // x_{k+1} coefficient: +I
             triplets.emplace_back(row + i, x_k1_offset + i, 1.0);
 
-            // x_k coefficients: -A_k (all columns)
+            // x_k coefficients: -A_k
             for (int j = 0; j < nx_; ++j) {
-                triplets.emplace_back(row + i, x_k_offset + j, 0.0);
+                if (A_mask_(i, j)) triplets.emplace_back(row + i, x_k_offset + j, 0.0);
             }
 
-            // u_k coefficients: -B_k (all columns)
+            // u_k coefficients: -B_k
             for (int j = 0; j < nu_; ++j) {
-                triplets.emplace_back(row + i, u_k_offset + j, 0.0);
+                if (B_mask_(i, j)) triplets.emplace_back(row + i, u_k_offset + j, 0.0);
             }
         }
         row += nx_;
@@ -289,6 +292,20 @@ void SQPController::build_A_structure() {
     // Initialize bounds
     l_qp_ = VectorXd::Constant(n_constraints_, -OSQP_INFTY);
     u_qp_ = VectorXd::Constant(n_constraints_, OSQP_INFTY);
+}
+
+void SQPController::set_dynamics_sparsity(
+    const MatrixXb& A_mask,
+    const MatrixXb& B_mask
+) {
+    if (A_mask.rows() != nx_ || A_mask.cols() != nx_
+        || B_mask.rows() != nx_ || B_mask.cols() != nu_) {
+        throw std::invalid_argument("dynamics sparsity has the wrong shape");
+    }
+    A_mask_ = A_mask;
+    B_mask_ = B_mask;
+    build_A_structure();
+    setup_osqp();
 }
 
 void SQPController::setup_osqp() {
@@ -824,13 +841,13 @@ void SQPController::linearise_dynamics() {
         for (int i = 0; i < nx_; ++i) {
             // -A_k entries
             for (int j = 0; j < nx_; ++j) {
-                A_qp_.coeffRef(base_row + i, x_k_col + j) = -Ak(i, j);
+                if (A_mask_(i, j)) A_qp_.coeffRef(base_row + i, x_k_col + j) = -Ak(i, j);
             }
             // +I entries (already set to 1.0, no update needed)
 
             // -B_k entries
             for (int j = 0; j < nu_; ++j) {
-                A_qp_.coeffRef(base_row + i, u_k_col + j) = -Bk(i, j);
+                if (B_mask_(i, j)) A_qp_.coeffRef(base_row + i, u_k_col + j) = -Bk(i, j);
             }
         }
     }
