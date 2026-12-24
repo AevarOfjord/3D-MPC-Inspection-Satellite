@@ -219,7 +219,7 @@ private:
     bool s_initialized_ = false;
 
     // Warm-start
-    VectorXd warm_start_control_;
+    VectorXd u_applied_;  // control applied last step, u_{-1} in the QP
     bool has_warm_start_ = false;
 
     // Fallback

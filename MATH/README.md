@@ -137,4 +137,4 @@ The full symbolic cost library lives in [`controller/shared/python/control_commo
 
 The controller solves a sparse quadratic program built from affine discrete dynamics. It does not solve the full nonlinear program directly.
 
-In the C++ runtime, contouring and lag are collapsed into a combined position quadratic around `p_ref`, progress anchoring is handled through `s`, control-horizon tying is explicit, and terminal DARE shaping can be added. This is not identical to the most general symbolic MPCC cost expression.
+In the C++ runtime, contouring and lag are collapsed into a combined position quadratic around `p_ref(s)`, linearised in `s`, progress anchoring is handled through `s`, control-horizon tying is explicit, and terminal DARE shaping can be added. This is not identical to the most general symbolic MPCC cost expression.

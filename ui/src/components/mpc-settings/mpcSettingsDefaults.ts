@@ -42,7 +42,7 @@ export const DEFAULT_MPC_SETTINGS: MpcSettings = {
   Q_terminal_pos: 0.0,
   Q_terminal_s: 0.0,
   q_angular_velocity: 1200.0,
-  r_thrust: 0.02,
+  r_thrust: 10.0,
   r_rw_torque: 0.003,
   thrust_l1_weight: 0.02,
   thrust_pair_weight: 0.8,
@@ -58,7 +58,7 @@ export const DEFAULT_MPC_SETTINGS: MpcSettings = {
   thruster_hysteresis_off: 0.007,
   max_linear_velocity: 0.0,
   max_angular_velocity: 0.0,
-  enable_delta_u_coupling: false,
+  enable_delta_u_coupling: true,
   enable_gyro_jacobian: false,
   enable_auto_state_bounds: false,
 };
@@ -285,8 +285,8 @@ export const SETTING_REFERENCE_SECTIONS: SettingReferenceSection[] = [
       {
         key: 'mpc.enable_delta_u_coupling',
         label: 'Enable Delta-U Coupling',
-        description: 'Uses full temporal coupling for smoothness cost terms.',
-        impact: 'Can improve smoothness fidelity but increases solve load.',
+        description: 'Applies the smoothness cost to the change between steps instead of the control size.',
+        impact: 'Turning it off penalizes total control use, which slows the satellite down.',
       },
       {
         key: 'mpc.enable_gyro_jacobian',

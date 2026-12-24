@@ -37,7 +37,9 @@ logger = logging.getLogger(__name__)
 # OSQP solver defaults
 # --------------------------------------------------------------------------
 _OSQP_MAX_ITER_DEFAULT: int = 4000
-_OSQP_EPS_DEFAULT: float = 5e-3
+# Looser values stop before the plan has converged, which shows up as a wandering
+# throttle. With warm starts most steps still finish at the first check.
+_OSQP_EPS_DEFAULT: float = 1e-5
 
 # --------------------------------------------------------------------------
 # C++ backend import
@@ -232,6 +234,7 @@ class MPCController(Controller):
         mpc_p.R_thrust = self.R_thrust
         mpc_p.R_rw_torque = self.R_rw_torque
         mpc_p.Q_smooth = self.Q_smooth
+        mpc_p.enable_delta_u_coupling = bool(self.enable_delta_u_coupling)
         mpc_p.thrust_pair_weight = float(self.thrust_pair_weight)
         mpc_p.thrust_l1_weight = float(self.thrust_l1_weight)
 
@@ -818,6 +821,7 @@ class MPCController(Controller):
         self.Q_velocity_align = float(mpc_val("Q_velocity_align"))
         self.Q_s_anchor = float(mpc_val("Q_s_anchor"))
         self.Q_smooth = float(mpc_val("Q_smooth"))
+        self.enable_delta_u_coupling = bool(mpc_val("enable_delta_u_coupling"))
         self.Q_terminal_pos = float(mpc_val("Q_terminal_pos"))
         self.Q_terminal_s = float(mpc_val("Q_terminal_s"))
         self.Q_terminal_vel = float(mpc_val("Q_terminal_vel"))

@@ -46,6 +46,7 @@ PYBIND11_MODULE(_cpp_mpc, m) {
         .def_readwrite("R_thrust",             &MPCV2Params::R_thrust)
         .def_readwrite("R_rw_torque",          &MPCV2Params::R_rw_torque)
         .def_readwrite("Q_smooth",             &MPCV2Params::Q_smooth)
+        .def_readwrite("enable_delta_u_coupling", &MPCV2Params::enable_delta_u_coupling)
         .def_readwrite("thrust_pair_weight",   &MPCV2Params::thrust_pair_weight)
         .def_readwrite("thrust_l1_weight",     &MPCV2Params::thrust_l1_weight)
         // Path following

@@ -72,16 +72,16 @@ The intended cost family is MPCC-style, but the actual QP cost assembled in the 
 
 The major ingredients are:
 
-- position/path term built from the active contouring and lag weights
+- position/path term built from the active contouring and lag weights, `w ||p - p_ref(s)||^2` with `p_ref(s)` linearised in `s`, so that progress slows down when the satellite cannot keep up (in `SETTLE`, `HOLD` and `COMPLETE` the reference point is fixed)
 - attitude tracking term about the path-derived reference quaternion
 - translational velocity damping
 - angular-rate damping
 - `s` anchor term and optional terminal `s` pull
 - wheel-torque and thruster effort
-- smoothness penalty coupling `u_k` and `u_{k-1}`
+- smoothness penalty coupling `u_k` and `u_{k-1}`, starting from the control applied last step
 - opposing-thruster pair penalty
 - optional linear thruster `L1` penalty
-- optional DARE-style terminal shaping
+- optional DARE-style terminal shaping about the terminal path reference
 
 The runtime also supports mode-dependent cost scaling for `TRACK`, `RECOVER`, `SETTLE`, `HOLD`, and `COMPLETE`.
 

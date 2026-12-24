@@ -79,7 +79,7 @@ class TestConfigValidation:
         config = SimulationConfig.create_default()
         mpc = config.app_config.mpc
 
-        assert mpc.enable_delta_u_coupling is False
+        assert mpc.enable_delta_u_coupling is True
         assert mpc.enable_gyro_jacobian is False
         assert mpc.enable_auto_state_bounds is False
         assert not hasattr(config, "get_mpc_params")

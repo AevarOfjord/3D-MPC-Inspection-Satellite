@@ -1,0 +1,90 @@
+"""Regression tests for path tracking accuracy and thruster smoothness."""
+
+import numpy as np
+import pytest
+
+from controller.configs.simulation_config import SimulationConfig
+from controller.shared.python.control_common.mpc_controller import MPCController
+from controller.shared.python.simulation.cpp_backend import CppSatelliteSimulator
+
+
+def _controller(path, mpc=None):
+    cfg = SimulationConfig.create_with_overrides({"mpc": mpc or {}})
+    controller = MPCController(cfg.app_config)
+    controller.set_path(path)
+    return controller, cfg
+
+
+def _state_at(position):
+    state = np.zeros(16)
+    state[:3] = position
+    state[3] = 1.0
+    return state
+
+
+def _fly(controller, cfg, start, steps):
+    """Closed loop from rest at start. Returns path lags and thruster commands."""
+    sim = CppSatelliteSimulator(app_config=cfg.app_config)
+    sim.position = np.array(start, dtype=np.float64)
+    limits = np.array(controller.rw_torque_limits)
+    lags, commands = [], []
+    previous = np.zeros(controller.num_thrusters)
+    for _ in range(steps):
+        state = np.concatenate(
+            [
+                sim.position,
+                sim.quaternion,
+                sim.velocity,
+                sim.angular_velocity,
+                sim.wheel_speeds,
+            ]
+        )
+        u, info = controller.get_control_action(state, previous)
+        assert info["solver_success"]
+        wheels, previous = controller.split_control(u)
+        sim.set_reaction_wheel_torque(wheels * limits)
+        sim.apply_force(list(previous))
+        sim.update_physics(controller.dt)
+        lags.append(info["path_s"] - info["path_s_proj"])
+        commands.append(previous)
+    return np.array(lags), np.array(commands)
+
+
+@pytest.mark.parametrize("offset", [(0.0, 0.0, 0.0), (-2.2, 6.9, 0.0)])
+def test_no_thrust_at_rest_on_the_path_end(offset):
+    """The terminal cost must not pull the satellite towards the frame origin."""
+    end = np.array(offset)
+    controller, _ = _controller([tuple(end - [2.0, 0.0, 0.0]), tuple(end)])
+    controller.set_runtime_mode("HOLD")
+    controller.set_current_path_s(2.0)
+
+    for _ in range(5):
+        u, info = controller.get_control_action(_state_at(end))
+    _, thrusters = controller.split_control(u)
+
+    assert info["solver_success"]
+    assert np.max(thrusters) < 0.01
+
+
+def test_reference_waits_for_the_satellite():
+    """From rest, the reference must not run ahead of what the thrusters can do."""
+    controller, cfg = _controller([(0.0, 0.0, 0.0), (3.0, 0.0, 0.0)])
+    lags, _ = _fly(controller, cfg, (0.0, 0.0, 0.0), steps=60)
+    assert np.max(np.abs(lags)) < 0.02
+
+
+def test_smoothness_starts_from_the_applied_command():
+    """Q_smooth must hold the first command near the last applied thrust."""
+    state = _state_at((0.0, 0.0, 0.0))
+
+    def first_command(previous, coupled):
+        controller, _ = _controller(
+            [(0.0, 0.0, 0.0), (3.0, 0.0, 0.0)],
+            {"enable_delta_u_coupling": coupled, "Q_smooth": 1000.0},
+        )
+        u, _ = controller.get_control_action(state, previous)
+        return controller.split_control(u)[1]
+
+    previous = np.full(6, 0.4)
+    np.testing.assert_allclose(first_command(previous, True), previous, atol=0.15)
+    assert np.max(first_command(previous, False)) < 0.15
